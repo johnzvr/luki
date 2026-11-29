@@ -8570,7 +8570,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '398';
+  const LEDGER_BUILD = '399';
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -21387,6 +21387,10 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       </div>
       ${htmlTarjetaFormMov('bandejaTarjeta', 'bandejaTarjetaRow', banco)}
       ${bloquesHtml}
+      <label class="edit-sem-row" id="bandejaAdelantoRow" style="margin-bottom:8px;display:none;">
+        <span>A · Lo pago con el próximo sueldo</span>
+        <input type="checkbox" id="bandejaAdelanto">
+      </label>
       <div class="modal-buttons">
         <button class="btn-secondary" onclick="closeModal()">Cancelar</button>
         <button class="btn-primary" data-id="${escapeHtml(item.id)}" onclick="continuarBandejaItem(this.dataset.id)">Registrar</button>
@@ -21402,6 +21406,11 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     const cardRow = document.getElementById('bandejaTarjetaRow');
     if (cardRow) cardRow.style.display = esTarjeta ? '' : 'none';
     mostrarBloquesFormMov(permiteSem); // BUILD382
+    // BUILD399 · casilla A (adelanto), solo con DS+C, igual que en Editar.
+    const advRow = document.getElementById('bandejaAdelantoRow');
+    if (advRow) advRow.style.display = eleccion === 'DSC' ? '' : 'none';
+    const adv = document.getElementById('bandejaAdelanto');
+    if (adv && eleccion !== 'DSC') adv.checked = false;
   }
 
   function continuarBandejaItem(id, elegirBloque = false) {
@@ -21442,6 +21451,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       categoria,
       tarjetaId,
       cubierto: eleccion === 'DSC',
+      adelanto: eleccion === 'DSC' && !!document.getElementById('bandejaAdelanto')?.checked, // BUILD399
       cuotaPropia: eleccion === 'DSP',
       monedaOriginal: esUsd ? 'USD' : 'PEN',
       montoOriginal: Number(item.monto),

@@ -8570,7 +8570,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '399';
+  const LEDGER_BUILD = '400';
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -14138,8 +14138,8 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
         // BUILD382 · mismas piezas que el formulario único (sin bloques: es de un ciclo anterior).
         const tipoActual = valorTipoFormMov(mov);
         const permitidos = mov.planCuotasId ? [tipoActual]
-          : [...new Set(['S', tipoActual === 'DSC' || tipoActual === 'DSP' ? tipoActual : 'DS', 'F', 'FDS'])];
-        return htmlTiposFormMov('editArchivedType', tipoActual, permitidos, 'toggleArchivedCardType(this.value)', esMovimientoAdelanto(mov) ? { DSC: 'A · Adelanto' } : {});
+          : [...new Set(['S', ['DSC', 'A', 'DSP'].includes(tipoActual) ? tipoActual : 'DS', 'F', 'FDS'])];
+        return htmlTiposFormMov('editArchivedType', tipoActual, permitidos, 'toggleArchivedCardType(this.value)');
       })()}
       <div class="modal-field">
         <label>Detalle</label>
@@ -14537,7 +14537,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     const valor = esUsd ? Number(infoUsd.montoOriginal) : Number(mov.monto);
     const tipoForm = valorTipoFormMov(mov);
     // BUILD393 · los 6 tipos siempre disponibles; solo el adelanto asignado queda fijo en DS.
-    const permitidos = mov.adelantoOrigenId ? ['DS'] : ['S', 'DS', 'DSC', 'DSP', 'F', 'FDS'];
+    const permitidos = mov.adelantoOrigenId ? ['DS'] : ['S', 'DS', 'DSC', 'A', 'DSP', 'F', 'FDS'];
     const elegidos = mov.etiqueta === 'sem' ? null
       : (Array.isArray(mov.bloqueElegido) ? mov.bloqueElegido : (Number.isInteger(mov.bloqueElegido) ? [mov.bloqueElegido] : undefined));
     const bloquesHtml = htmlBloquesFormMov({
@@ -14565,7 +14565,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
         </div>
         <div class="projected-final-tc-preview${esUsd ? ' visible' : ''}" id="editMovementUsdPreview"></div>
       </div>
-      ${htmlTiposFormMov('editMovementType', tipoForm, permitidos, 'toggleEditFundType(this.value)', esMovimientoAdelanto(mov) ? { DSC: 'A · Adelanto' } : {})}
+      ${htmlTiposFormMov('editMovementType', tipoForm, permitidos, 'toggleEditFundType(this.value)')}
       <div class="modal-field">
         <label>Detalle</label>
         <input type="text" id="editMovementDetail" value="${escapeHtml(mov.detalle || '')}" autocomplete="off">
@@ -14576,10 +14576,6 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       </div>
       ${htmlTarjetaFormMov('editMovementCard', 'editMovementCardRow', tarjetaIdMovimiento(mov))}
       ${bloquesHtml}
-      ${mov.adelantoOrigenId ? '' : `<label class="edit-sem-row" id="editMovementAdvanceRow" style="margin-bottom:8px;">
-        <span>A · Lo pago con el próximo sueldo</span>
-        <input type="checkbox" id="editMovementAdvance" ${esMovimientoAdelanto(mov) ? 'checked' : ''}>
-      </label>`}
       <label class="edit-sem-row" id="editMovementFijoRow">
         <span>Recurrente · sugerirlo cada ciclo</span>
         <input type="checkbox" id="editMovementFijo" ${esFijoRecurrente([claveDetalleAprendizaje(mov.detalle)]) ? 'checked' : ''}>
@@ -14599,14 +14595,15 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     const t = normalizarTipoMovimiento(mov?.tipo);
     if (t !== 'DS') return t;
     if (mov.adelantoOrigenId) return 'DS';
+    if (esMovimientoAdelanto(mov)) return 'A'; // BUILD400
     if (esMovimientoDSCubierto(mov)) return 'DSC';
     if (esMovimientoDSPropio(mov) || esMovimientoCuotasPropias(mov)) return 'DSP';
     return 'DS';
   }
 
-  // DS+C y DS+P son variantes de DS.
+  // DS+C, A y DS+P son variantes de DS.
   function tipoBaseFormMov(valor) {
-    return valor === 'DSC' || valor === 'DSP' ? 'DS' : valor;
+    return valor === 'DSC' || valor === 'A' || valor === 'DSP' ? 'DS' : valor;
   }
 
   // BUILD381 · Editar movimiento: elegir de qué bloque(s) sale el gasto.
@@ -14625,7 +14622,8 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
   // Solo cambian el título, lo que viene fijo, el botón principal y el enlace de abajo.
   const TIPOS_FORM_MOV = [
     ['S', 'S · Contado'], ['DS', 'DS · Tarjeta'],
-    ['DSC', 'DS+C · Cubierta'], ['DSP', 'DS+P · 2 cuotas'],
+    ['DSC', 'DS+C · Cubierta'], ['A', 'A · Adelanto'], // BUILD400 · A es un tipo propio
+    ['DSP', 'DS+P · 2 cuotas'],
     ['F', 'F · Fondo'], ['FDS', 'F+DS · Fondo']
   ];
 
@@ -14908,12 +14906,9 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
   // BUILD382 · el formulario sigue al tipo: tarjeta solo en tipos de tarjeta; bloques solo en S, DS y DS+P.
   function toggleEditFundType(valor) {
     const cardRow = document.getElementById('editMovementCardRow');
-    const esTarjeta = ['DS', 'DSC', 'DSP', 'FDS'].includes(valor);
+    const esTarjeta = ['DS', 'DSC', 'A', 'DSP', 'FDS'].includes(valor); // BUILD400 · A es tipo propio
     if (cardRow) cardRow.style.display = esTarjeta ? '' : 'none';
     mostrarBloquesFormMov(['S', 'DS', 'DSP'].includes(valor));
-    // BUILD392 · la casilla A solo aplica a DS+C.
-    const advRow = document.getElementById('editMovementAdvanceRow');
-    if (advRow) advRow.style.display = valor === 'DSC' ? '' : 'none';
     if (typeof actualizarBloquesFormMov === 'function' && formMovCtx) actualizarBloquesFormMov(); // BUILD393 · DS+P resta la mitad
   }
 
@@ -14941,11 +14936,11 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       ? normalizarTarjetaId(document.getElementById('editMovementCard')?.value)
       : '';
     // BUILD392 · sigue cubierto solo si se dejó en DS+C; elegir DS lo vuelve un DS normal.
-    const editCubierto = valorTipoElegido === 'DSC'; // BUILD393 · cualquier movimiento puede pasar a DS+C
+    const editCubierto = valorTipoElegido === 'DSC' || valorTipoElegido === 'A'; // BUILD393/400 · A es DS+C con marca
     const cubiertoCambio = esMovimientoDSCubierto(state.log[idx]) !== editCubierto;
     const quedaDSP = valorTipoElegido === 'DSP'; // BUILD393
     const dspCambio = esMovimientoCuotasPropias(state.log[idx]) !== quedaDSP;
-    const editAdelanto = editCubierto && !!document.getElementById('editMovementAdvance')?.checked; // BUILD330
+    const editAdelanto = valorTipoElegido === 'A'; // BUILD400 · antes casilla dentro de DS+C
     // BUILD382 · sin lista de bloques (queda un solo bloque) se conserva el "sem" que tenía.
     let etiqueta = !editCubierto && afectaPresupuestoSalarial(tipo) && state.log[idx]?.etiqueta === 'sem' ? 'sem' : null;
     // BUILD381 · bloques elegidos en el editor (sin fila: se conserva lo que tenía, salvo con "sem").
@@ -21376,7 +21371,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
         </div>`).join('')}
         <div class="bandeja-parecido-note">"Realizar" cambia la reserva por este cobro: solo impacta la diferencia. Usa el tipo, detalle, categoría y tarjeta de abajo.</div>
       </div>` : ''}
-      ${htmlTiposFormMov('bandejaTipo', sugerido, ['S', 'DS', 'DSC', 'DSP', 'F', 'FDS'], 'actualizarCamposBandeja(this.value)')}
+      ${htmlTiposFormMov('bandejaTipo', sugerido, ['S', 'DS', 'DSC', 'A', 'DSP', 'F', 'FDS'], 'actualizarCamposBandeja(this.value)')}
       <div class="modal-field">
         <label>Detalle</label>
         <input type="text" id="bandejaDetalle" value="${escapeHtml(detalle)}" autocomplete="off">
@@ -21387,10 +21382,6 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       </div>
       ${htmlTarjetaFormMov('bandejaTarjeta', 'bandejaTarjetaRow', banco)}
       ${bloquesHtml}
-      <label class="edit-sem-row" id="bandejaAdelantoRow" style="margin-bottom:8px;display:none;">
-        <span>A · Lo pago con el próximo sueldo</span>
-        <input type="checkbox" id="bandejaAdelanto">
-      </label>
       <div class="modal-buttons">
         <button class="btn-secondary" onclick="closeModal()">Cancelar</button>
         <button class="btn-primary" data-id="${escapeHtml(item.id)}" onclick="continuarBandejaItem(this.dataset.id)">Registrar</button>
@@ -21401,16 +21392,11 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
   }
 
   function actualizarCamposBandeja(eleccion) {
-    const esTarjeta = eleccion === 'DS' || eleccion === 'DSC' || eleccion === 'DSP' || eleccion === 'FDS';
+    const esTarjeta = ['DS', 'DSC', 'A', 'DSP', 'FDS'].includes(eleccion); // BUILD400
     const permiteSem = eleccion === 'S' || eleccion === 'DS' || eleccion === 'DSP'; // BUILD382 · los que tocan bloques
     const cardRow = document.getElementById('bandejaTarjetaRow');
     if (cardRow) cardRow.style.display = esTarjeta ? '' : 'none';
     mostrarBloquesFormMov(permiteSem); // BUILD382
-    // BUILD399 · casilla A (adelanto), solo con DS+C, igual que en Editar.
-    const advRow = document.getElementById('bandejaAdelantoRow');
-    if (advRow) advRow.style.display = eleccion === 'DSC' ? '' : 'none';
-    const adv = document.getElementById('bandejaAdelanto');
-    if (adv && eleccion !== 'DSC') adv.checked = false;
   }
 
   function continuarBandejaItem(id, elegirBloque = false) {
@@ -21450,8 +21436,8 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       detalle,
       categoria,
       tarjetaId,
-      cubierto: eleccion === 'DSC',
-      adelanto: eleccion === 'DSC' && !!document.getElementById('bandejaAdelanto')?.checked, // BUILD399
+      cubierto: eleccion === 'DSC' || eleccion === 'A',
+      adelanto: eleccion === 'A', // BUILD400 · A es tipo propio
       cuotaPropia: eleccion === 'DSP',
       monedaOriginal: esUsd ? 'USD' : 'PEN',
       montoOriginal: Number(item.monto),

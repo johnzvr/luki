@@ -8578,7 +8578,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '403';
+  const LEDGER_BUILD = '404';
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -13136,7 +13136,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     overlay.setAttribute('aria-hidden', 'true');
     overlay.innerHTML = '<div class="movement-action-menu" role="dialog" aria-modal="true" aria-label="Acciones del movimiento"></div>';
     overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) closeMovementActionMenu();
+      if (e.target === overlay && overlayPointerInicio === overlay) closeMovementActionMenu(); // BUILD404
     });
     document.body.appendChild(overlay);
     return overlay;
@@ -24818,11 +24818,15 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     }
     document.getElementById('modalOverlay').classList.remove('active');
   }
+  // BUILD404 · solo cierra si el toque EMPEZÓ y terminó en el fondo. Antes, al seleccionar un monto
+  // arrastrando y soltar fuera del cuadro, el navegador lo contaba como clic en el fondo y se perdía todo.
+  var overlayPointerInicio = null;
+  document.addEventListener('pointerdown', (e) => { overlayPointerInicio = e.target; }, true);
   document.getElementById('nestedModalOverlay').addEventListener('click', (e) => {
-    if (e.target.id === 'nestedModalOverlay') closeNestedModal();
+    if (e.target.id === 'nestedModalOverlay' && overlayPointerInicio === e.target) closeNestedModal();
   });
   document.getElementById('modalOverlay').addEventListener('click', (e) => {
-    if (e.target.id === 'modalOverlay') closeModal();
+    if (e.target.id === 'modalOverlay' && overlayPointerInicio === e.target) closeModal();
   });
   
   let toastTimeout;

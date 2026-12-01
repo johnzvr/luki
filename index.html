@@ -3999,6 +3999,7 @@
   .log-dot.DS { background: var(--coral); color: var(--danger); }
   .log-dot.F { background: var(--sky); color: #4A6F8A; }
   .log-dot.FDS { background: linear-gradient(135deg, var(--sky), var(--lavender)); color: #4F456B; font-size: 8px; }
+  .log-dot.AS { background: var(--mint); color: var(--gain); font-size: 9px; white-space: nowrap; } /* BUILD402 */
   .log-dot.RC { background: var(--lavender); color: var(--ink); }
   .log-info {
     flex: 1;
@@ -6205,6 +6206,7 @@ body.dark {
 .ledger-arc-ui .log-meta { font-size: 12px; }
 .ledger-arc-ui .log-amount { font-size: 18px; }
 .ledger-arc-ui .log-dot.S { background: var(--spent-soft); color: var(--spent); }
+.ledger-arc-ui .log-dot.AS { background: var(--available-soft); color: var(--ink-dim); } /* BUILD402 · como DS+C/A: no toca el ciclo */
 .ledger-arc-ui .log-dot.DS { background: var(--debt-soft); color: var(--debt); }
 .ledger-arc-ui .log-dot.F, .ledger-arc-ui .log-dot.FDS { background: var(--fund-soft); color: var(--fund); }
 .ledger-arc-ui .log-item:has(.log-dot.S) .log-amount { color: var(--spent); }
@@ -8532,6 +8534,10 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
             A · Adelanto
             <small>Lo pagas con el próximo sueldo · suma deuda, no toca este ciclo</small>
           </button>
+          <button class="ds-variant-menu-btn" type="button" role="menuitem" onclick="selectDSVariant(event, 'advanceCash')">
+            A+S · Ya pagado
+            <small>Ya lo pagaste con débito o efectivo · se asigna en el próximo ciclo</small>
+          </button>
           <button class="ds-variant-menu-btn" type="button" role="menuitem" onclick="selectDSVariant(event, 'own')">
             DS+P
             <small>2 cuotas propias · 50% este ciclo + 50% próximo</small>
@@ -8570,7 +8576,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '401';
+  const LEDGER_BUILD = '402';
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -10807,6 +10813,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
   function normalizarTipoMovimiento(tipo) {
     if (tipo === 'F+DS') return 'FDS';
     if (tipo === 'DS+C' || tipo === 'DS+P') return 'DS';
+    if (tipo === 'A+S') return 'AS'; // BUILD402
     return tipo;
   }
 
@@ -10818,8 +10825,16 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
   // BUILD330 · A = adelanto: misma lógica que DS+C (suma deuda, no toca Disponible ni bloques).
   // Al abrir el siguiente ciclo, la deuda jalada ya lo incluye y se descuenta una sola vez.
   function esMovimientoAdelanto(movOTipo) {
-    if (typeof movOTipo === 'string') return movOTipo === 'A';
-    return esMovimientoDSCubierto(movOTipo) && !!movOTipo?.adelanto;
+    if (typeof movOTipo === 'string') return movOTipo === 'A' || movOTipo === 'A+S';
+    return (esMovimientoDSCubierto(movOTipo) && !!movOTipo?.adelanto) || esMovimientoAdelantoContado(movOTipo);
+  }
+
+  // BUILD402 · A+S = adelanto pagado con contado/débito: la plata ya salió de la cuenta, sin deuda.
+  // En su ciclo no toca Disponible, bloques, deuda ni Gasto. Al abrir el siguiente ciclo se suma al
+  // Disponible inicial (el saldo real ya lo restó) y queda "por asignar"; al asignarlo sale como S.
+  function esMovimientoAdelantoContado(movOTipo) {
+    if (typeof movOTipo === 'string') return movOTipo === 'A+S' || movOTipo === 'AS';
+    return normalizarTipoMovimiento(movOTipo?.tipo) === 'AS';
   }
 
   function esMovimientoDSPropio(movOTipo) {
@@ -10977,6 +10992,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 
   function etiquetaTipoMovimiento(movOTipo) {
     if (esMovimientoProyectado(movOTipo)) return 'PROY';
+    if (esMovimientoAdelantoContado(movOTipo)) return 'A+S'; // BUILD402
     if (esMovimientoAdelanto(movOTipo)) return 'A'; // BUILD330
     if (esMovimientoDSCubierto(movOTipo)) return 'DS+C';
     if (esMovimientoDSPropio(movOTipo)) return 'DS+P';
@@ -13692,9 +13708,10 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     const next = cloneMovementSnapshot(snapshot);
     const monto = Number(mov?.monto);
     const tipo = normalizarTipoMovimiento(mov?.tipo);
-    if (!next || !Number.isFinite(monto) || monto <= 0 || !['S', 'DS', 'F', 'FDS'].includes(tipo) || mov?.etiqueta === 'recalcula') {
+    if (!next || !Number.isFinite(monto) || monto <= 0 || !['S', 'DS', 'F', 'FDS', 'AS'].includes(tipo) || mov?.etiqueta === 'recalcula') {
       throw new Error('Movimiento no editable');
     }
+    if (tipo === 'AS') return next; // BUILD402 · no toca nada en su ciclo
 
     if (tipo === 'F' || tipo === 'FDS') {
       if (monto > next.montoIntocable + 0.005) throw new Error('Fondo insuficiente');
@@ -13885,7 +13902,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     const monto = redondearDinero(Number(mov.monto) || 0);
     const tipo = normalizarTipoMovimiento(mov.tipo);
     // BUILD336 · si el ciclo separó los adelantos, el A no se restó al abrir: solo es deuda.
-    if (esMovimientoAdelanto(mov) && Number(state.deudaInicioCiclo?.adelantosSeparados) > 0.005) {
+    if (tipo === 'DS' && esMovimientoAdelanto(mov) && Number(state.deudaInicioCiclo?.adelantosSeparados) > 0.005) { // BUILD402 · A+S no es deuda
       return { disponible: 0, fondo: 0, deuda: monto };
     }
     if (tipo === 'DS') return { disponible: monto, fondo: 0, deuda: monto };
@@ -14537,7 +14554,8 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     const valor = esUsd ? Number(infoUsd.montoOriginal) : Number(mov.monto);
     const tipoForm = valorTipoFormMov(mov);
     // BUILD393 · los 6 tipos siempre disponibles; solo el adelanto asignado queda fijo en DS.
-    const permitidos = mov.adelantoOrigenId ? ['DS'] : ['S', 'DS', 'DSC', 'A', 'DSP', 'F', 'FDS'];
+    // BUILD402 · el adelanto asignado queda fijo en su tipo (DS si fue A, S si fue A+S).
+    const permitidos = mov.adelantoOrigenId ? [tipoForm] : ['S', 'DS', 'DSC', 'A', 'AS', 'DSP', 'F', 'FDS'];
     const elegidos = mov.etiqueta === 'sem' ? null
       : (Array.isArray(mov.bloqueElegido) ? mov.bloqueElegido : (Number.isInteger(mov.bloqueElegido) ? [mov.bloqueElegido] : undefined));
     const bloquesHtml = htmlBloquesFormMov({
@@ -14623,7 +14641,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
   const TIPOS_FORM_MOV = [
     ['S', 'S · Contado'], ['DS', 'DS · Tarjeta'],
     ['DSC', 'DS+C · Cubierta'], ['A', 'A · Adelanto'], // BUILD400 · A es un tipo propio
-    ['DSP', 'DS+P · 2 cuotas'],
+    ['AS', 'A+S · Ya pagado'], ['DSP', 'DS+P · 2 cuotas'], // BUILD402
     ['F', 'F · Fondo'], ['FDS', 'F+DS · Fondo']
   ];
 
@@ -14951,12 +14969,13 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     const bloqueNuevo = !afectaPresupuestoSalarial(tipo) || editCubierto || etiqueta === 'sem'
       ? null
       : (eleccionBloques ? eleccionBloques.bloqueElegido : bloqueAnterior);
-    if (!Number.isFinite(monto) || monto <= 0 || !['S', 'DS', 'F', 'FDS'].includes(tipo)) {
+    if (!Number.isFinite(monto) || monto <= 0 || !['S', 'DS', 'F', 'FDS', 'AS'].includes(tipo)) {
       toast('Revisa el monto y el tipo', true);
       return;
     }
-    if (state.log[idx]?.adelantoOrigenId && tipo !== 'DS') { // BUILD362 · adelanto asignado: siempre DS sin deuda nueva
-      toast('Un adelanto asignado siempre es DS: su deuda ya está contada', true);
+    // BUILD362 · adelanto asignado: siempre DS sin deuda nueva. BUILD402 · el de A+S, siempre S.
+    if (state.log[idx]?.adelantoOrigenId && tipo !== normalizarTipoMovimiento(state.log[idx].tipo)) {
+      toast('Un adelanto asignado mantiene su tipo: ya está contado', true);
       return;
     }
     // BUILD361 · casilla Recurrente: se guarda por nombre, no cambia el movimiento ni ningún monto.
@@ -15936,6 +15955,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
             ${Number(cuentas.cuotasPropiasAplicadas) > .005 ? `<div class="snapshot-row"><span>DS+P pendientes</span><strong>− ${money(cuentas.cuotasPropiasAplicadas)}</strong></div>` : ''}
             <div class="snapshot-row"><span>Deuda reservada</span><strong>− ${money(Number.isFinite(Number(cuentas.deudaPendienteAplicada)) ? cuentas.deudaPendienteAplicada : deudaTotal)}</strong></div>
             ${Number(cuentas.adelantosSeparados) > .005 ? `<div class="snapshot-row"><span>Adelantos · se asignan como gasto</span><strong>${money(cuentas.adelantosSeparados)}</strong></div>` : ''}
+            ${Number(cuentas.adelantosContado) > .005 ? `<div class="snapshot-row"><span>Adelantos de contado (A+S) · se asignan como gasto</span><strong>+ ${money(cuentas.adelantosContado)}</strong></div>` : ''}
             <div class="snapshot-row emphasis"><span>Disponible inicial</span><strong>${money(cuentas.disponible)}</strong></div>
           </div>
         </div>
@@ -17790,6 +17810,11 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           <span class="rollover-week">Adelantos por asignar · no se restan aquí</span>
           <span class="rollover-amount" id="newAdelantosPreview" style="white-space:nowrap;flex-shrink:0;">—</span><!-- BUILD337 · el monto no se parte -->
         </div>
+        <!-- BUILD402 · A+S: ya salieron de la cuenta; se suman aquí y salen al asignarlos -->
+        <div class="rollover-row" id="newAdelantosContadoRow" hidden>
+          <span class="rollover-week">Adelantos A+S · ya pagados, se suman aquí</span>
+          <span class="rollover-amount" id="newAdelantosContadoPreview" style="white-space:nowrap;flex-shrink:0;">—</span>
+        </div>
       </div>
 
       <div class="modal-field">
@@ -17974,6 +17999,37 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     return { items, total: redondearDinero(items.reduce((t, it) => t + it.monto, 0)) };
   }
 
+  // BUILD402 · A+S del ciclo que se cierra (o, al reiniciar, del último ciclo archivado).
+  // Ya salieron de la cuenta: el saldo real que se ingresa no los tiene. Se suman al Disponible
+  // inicial y quedan por asignar; al asignarlos salen como S. Se suma una vez y se resta una vez.
+  function adelantosContadoParaNuevoCiclo(fechaInicioNuevo = fechaInicioFormularioNuevoCiclo()) {
+    const limite = fechaInicioNuevo instanceof Date && !Number.isNaN(fechaInicioNuevo.getTime()) ? inicioDelDia(fechaInicioNuevo) : null;
+    const fuente = restartCurrentCycleMode
+      ? (Array.isArray(state.historialCiclos?.[0]?.movimientos) ? state.historialCiclos[0].movimientos : [])
+      : (Array.isArray(state.log) ? state.log : []);
+    const items = [];
+    fuente.forEach(mov => {
+      if (!mov || !esMovimientoAdelantoContado(mov)) return;
+      const ref = mov.id != null ? 'id:' + mov.id : (mov.timestamp != null ? 'ts:' + mov.timestamp : '');
+      if (!ref) return;
+      const fecha = fechaRegistroMovimiento(mov);
+      if (limite && fecha >= limite) return;
+      const monto = redondearDinero(Number(mov.monto) || 0);
+      if (!(monto > 0.005)) return;
+      items.push({
+        id: 'adelanto-' + ref.replace(/[^a-zA-Z0-9_-]/g, ''),
+        origenRef: ref,
+        monto,
+        detalle: mov.detalle || 'Adelanto',
+        categoria: normalizarCategoriaMovimiento(mov.categoria) || '',
+        contado: true,
+        tarjetaId: null,
+        fechaOrigen: fecha.toISOString()
+      });
+    });
+    return { items, total: redondearDinero(items.reduce((t, it) => t + it.monto, 0)) };
+  }
+
   function fechaInicioFormularioNuevoCiclo() {
     const valor = document.getElementById('newFechaInicio')?.value;
     return valor ? new Date(valor + 'T00:00:00') : null;
@@ -18142,7 +18198,9 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     // BUILD336 · los adelantos siguen en la deuda, pero no se restan al abrir: se asignan como gasto del ciclo.
     const adelantosSeparados = redondearDinero(deudaPendiente.adelantos?.total || 0);
     const deudaReservada = redondearDinero(deudaPendiente.total - adelantosSeparados);
-    const disponible = redondearDinero(disponibleAntesDeuda - deudaReservada);
+    // BUILD402 · A+S: ya restados por el saldo real; se devuelven aquí y salen al asignarlos.
+    const adelantosContado = adelantosContadoParaNuevoCiclo();
+    const disponible = redondearDinero(disponibleAntesDeuda - deudaReservada + adelantosContado.total);
     const compromisosTotales = redondearDinero(deudaReservada);
 
     return {
@@ -18159,6 +18217,8 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       deudaPendienteTotal: redondearDinero(deudaPendiente.total),
       deudaReservada,
       adelantosSeparados,
+      adelantosContado: adelantosContado.total, // BUILD402
+      adelantosContadoItems: adelantosContado.items,
       disponibleAntesDeuda,
       fondoExcedeTotal: fondo > totalGeneral + 0.005,
       compromisosExcedenDisponible: compromisosTotales > Math.max(0, disponibleAntesCuotasPropias) + 0.005,
@@ -18300,6 +18360,14 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       adelantosRow.hidden = !(totalAdelantos > 0.005);
       adelantosPreview.textContent = `S/ ${fmt(totalAdelantos)}`;
     }
+    // BUILD402
+    const contadoRow = document.getElementById('newAdelantosContadoRow');
+    const contadoPreview = document.getElementById('newAdelantosContadoPreview');
+    if (contadoRow && contadoPreview) {
+      const totalContado = Number(datos.adelantosContado) || 0;
+      contadoRow.hidden = !(totalContado > 0.005);
+      contadoPreview.textContent = `+ S/ ${fmt(totalContado)}`;
+    }
 
     if (deudaUsdPreview) {
       deudaUsdPreview.textContent = deuda.requiereTc && !deuda.tc
@@ -18440,6 +18508,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       // BUILD336 · lo que realmente se restó al abrir (deuda − adelantos por asignar).
       deudaPendienteAplicada: redondearDinero(cuentas.deudaReservada),
       adelantosSeparados: redondearDinero(cuentas.adelantosSeparados),
+      adelantosContado: redondearDinero(cuentas.adelantosContado || 0), // BUILD402
       disponibleAntesDeuda: redondearDinero(Math.max(0, cuentas.disponibleAntesDeuda)),
       disponible: redondearDinero(Math.max(0, disponible)),
       metaAhorro: redondearDinero(Math.max(0, meta)),
@@ -18465,7 +18534,10 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
         estadosJalados: gruposJaladosSeleccionados().map(serializarGrupoJalado),
         adelantosSeparados: redondearDinero(deudaDetalle.adelantos?.total || 0) // BUILD336
       },
-      adelantosPorAsignar: Array.isArray(deudaDetalle.adelantos?.items) ? deudaDetalle.adelantos.items : [], // BUILD336
+      adelantosPorAsignar: [
+        ...(Array.isArray(deudaDetalle.adelantos?.items) ? deudaDetalle.adelantos.items : []), // BUILD336
+        ...(Array.isArray(cuentas.adelantosContadoItems) ? cuentas.adelantosContadoItems : []) // BUILD402 · A+S
+      ],
       deuda: deudaOficial,
       fechaInicio,
       fechaProximoSueldo,
@@ -18901,6 +18973,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     if (tipo === 'S') return 'Disponible';
     if (tipo === 'DS+C') return 'Tarjeta · cubierto';
     if (tipo === 'A') return 'Tarjeta · adelanto próximo sueldo'; // BUILD330
+    if (tipo === 'A+S') return 'Adelanto contado · se asigna el próximo ciclo'; // BUILD402
     if (tipo === 'DS') return 'Disponible + tarjeta';
     if (tipo === 'F') return 'Fondo';
     if (tipo === 'F+DS') return 'Fondo + tarjeta';
@@ -19493,8 +19566,11 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       // BUILD336 · los adelantos siguen en la deuda pero no se restaron al abrir: salen en Gastado.
       const adelantosSep = redondearDinero(Number(deudaInicio?.adelantosSeparados) || 0);
       if (adelantosSep > 0.005) prefijo.push({ label: '+ Adelantos (salen en Gastado)', value: adelantosSep });
+      // BUILD402 · A+S: ya salieron de la cuenta antes de abrir; se suman y salen en Gastado.
+      const adelantosContado = redondearDinero(Number(cuentasInicio.adelantosContado) || 0);
+      if (adelantosContado > 0.005) prefijo.push({ label: '+ Adelantos de contado (salen en Gastado)', value: adelantosContado });
       const inicioOriginal = Number.isFinite(Number(cuentasInicio.disponible)) ? Number(cuentasInicio.disponible) : null;
-      const otros = inicioOriginal === null ? 0 : redondearDinero(inicioOriginal - (saldos - fondo - deuda + adelantosSep));
+      const otros = inicioOriginal === null ? 0 : redondearDinero(inicioOriginal - (saldos - fondo - deuda + adelantosSep + adelantosContado));
       if (Math.abs(otros) >= 0.005) prefijo.push({ label: '± Otros ajustes de apertura', value: otros });
       if (Math.abs(netoAjDisp) >= 0.005) prefijo.push({ label: '± Correcciones de compras jaladas', value: netoAjDisp });
     }
@@ -20540,7 +20616,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     event?.stopPropagation?.();
     cancelDSLongPress();
     dsLongPressTriggered = false;
-    selectedType = 'DS';
+    selectedType = variant === 'advanceCash' ? 'AS' : 'DS'; // BUILD402 · A+S
     selectedDSCovered = variant === 'covered' || variant === 'advance';
     selectedDSAdvance = variant === 'advance'; // BUILD330
     selectedDSOwn = variant === 'own';
@@ -20565,7 +20641,8 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       event?.stopPropagation?.();
       return;
     }
-    if (selectedType === 'DS' && (selectedDSCovered || selectedDSOwn || selectedDSProjected)) {
+    if (selectedType === 'AS' || (selectedType === 'DS' && (selectedDSCovered || selectedDSOwn || selectedDSProjected))) { // BUILD402
+      if (selectedType === 'AS') selectedType = 'DS';
       selectedDSCovered = false;
       selectedDSAdvance = false;
       selectedDSOwn = false;
@@ -20703,6 +20780,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 
   function setMod(mod) {
     if (mod === 'recalcula') { ejecutarRecalculo(); return; }
+    if (selectedType === 'AS') { toast('A+S no usa bloques: se asigna en el próximo ciclo', true); return; } // BUILD402
     if (selectedType === 'DS' && selectedDSCovered) {
       toast(selectedDSAdvance ? 'A no usa bloques: se paga con el próximo sueldo' : 'DS+C no usa bloques: el monto ya está cubierto', true);
       return;
@@ -20758,6 +20836,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 
   function abrirSelectorBloquesSem() {
     semLongPressTriggered = true; // el click que sigue al soltar no debe alternar "sem"
+    if (selectedType === 'AS') { toast('A+S no usa bloques: se asigna en el próximo ciclo', true); return; } // BUILD402
     if (selectedType === 'DS' && selectedDSCovered) { toast(selectedDSAdvance ? 'A no usa bloques: se paga con el próximo sueldo' : 'DS+C no usa bloques: el monto ya está cubierto', true); return; }
     if (selectedType === 'DS' && selectedDSProjected) { toast('Proyectado ya reserva el monto entre los bloques restantes', true); return; }
     if (selectedType === 'F' || selectedType === 'FDS') { toast('El fondo no usa reparto por bloques', true); return; }
@@ -20773,14 +20852,16 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       const adelantoActivo = cubiertoActivo && selectedDSAdvance; // BUILD330
       const propioActivo = selectedType === 'DS' && selectedDSOwn;
       const proyectadoActivo = selectedType === 'DS' && selectedDSProjected;
-      dsChip.textContent = adelantoActivo ? 'A' : cubiertoActivo ? 'DS+C' : (propioActivo ? 'DS+P' : (proyectadoActivo ? 'PROY.' : 'DS'));
+      dsChip.textContent = selectedType === 'AS' ? 'A+S' : adelantoActivo ? 'A' : cubiertoActivo ? 'DS+C' : (propioActivo ? 'DS+P' : (proyectadoActivo ? 'PROY.' : 'DS')); // BUILD402
       dsChip.classList.toggle('covered', cubiertoActivo);
       dsChip.classList.toggle('own', propioActivo);
       dsChip.classList.toggle('projected', proyectadoActivo);
-      dsChip.setAttribute('aria-pressed', selectedType === 'DS' ? 'true' : 'false');
+      dsChip.classList.toggle('covered', cubiertoActivo || selectedType === 'AS'); // BUILD402 · A+S se ve como variante
+      dsChip.setAttribute('aria-pressed', selectedType === 'DS' || selectedType === 'AS' ? 'true' : 'false');
     }
     document.querySelectorAll('.chip[data-type]').forEach(el => {
-      const activoCombinado = selectedType === 'FDS' && (el.dataset.type === 'F' || el.dataset.type === 'DS');
+      const activoCombinado = (selectedType === 'FDS' && (el.dataset.type === 'F' || el.dataset.type === 'DS'))
+        || (selectedType === 'AS' && el.dataset.type === 'DS'); // BUILD402
       el.classList.toggle('active', el.dataset.type === selectedType || activoCombinado);
     });
     document.querySelectorAll('.chip[data-mod]').forEach(el => {
@@ -21220,7 +21301,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           <div class="log-dot PROY">A</div>
           <div class="log-info">
             <div class="log-detail">${escapeHtml(it.detalle)}</div>
-            <div class="log-meta"><span class="projected-status">Por asignar</span><span class="card-bank-badge">${escapeHtml(nombreTarjeta(it.tarjetaId))}</span>${it.fechaOrigen ? `<span>${escapeHtml(formatFecha(new Date(it.fechaOrigen)))}</span>` : ''}</div>
+            <div class="log-meta"><span class="projected-status">Por asignar</span><span class="card-bank-badge">${it.contado ? 'CONTADO' : escapeHtml(nombreTarjeta(it.tarjetaId))}</span>${it.fechaOrigen ? `<span>${escapeHtml(formatFecha(new Date(it.fechaOrigen)))}</span>` : ''}</div>
           </div>
         </div>
         <div class="log-right"><div class="log-amount">S/${fmt(it.monto)}</div></div>
@@ -21235,15 +21316,18 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     const item = adelantosPendientes().find(it => it.id === id);
     if (!item) { toast('Ese adelanto ya está asignado'); renderLog(); return; }
     // BUILD382 · formulario único: monto y tipo fijos (DS de la tarjeta de la compra, sin deuda nueva).
+    // BUILD402 · A+S: tipo S fijo y sin tarjeta.
     const bloquesHtml = htmlBloquesFormMov({ fecha: new Date(), simular: true, monto: () => Number(item.monto) || 0 });
     openModal(`
       <h2>Asignar <span class="accent">adelanto</span></h2>
-      <p class="modal-sub"><span class="card-bank-badge bank-${normalizarTarjetaId(item.tarjetaId)}">${escapeHtml(nombreTarjeta(item.tarjetaId))}</span> Ya está en la deuda de la tarjeta. Al asignarlo sale de tu Gastable como gasto de este ciclo, una sola vez.</p>
+      ${item.contado
+        ? `<p class="modal-sub"><span class="card-bank-badge">CONTADO</span> Ya salió de tu cuenta y se sumó al abrir el ciclo. Al asignarlo sale de tu Gastable como gasto de este ciclo, una sola vez.</p>`
+        : `<p class="modal-sub"><span class="card-bank-badge bank-${normalizarTarjetaId(item.tarjetaId)}">${escapeHtml(nombreTarjeta(item.tarjetaId))}</span> Ya está en la deuda de la tarjeta. Al asignarlo sale de tu Gastable como gasto de este ciclo, una sola vez.</p>`}
       <div class="modal-field">
         <label>Monto</label>
         <div class="form-mov-monto-fijo">S/${fmt(item.monto)}</div>
       </div>
-      ${htmlTiposFormMov('adelantoTipo', 'DS', [])}
+      ${htmlTiposFormMov('adelantoTipo', item.contado ? 'S' : 'DS', [])}
       <div class="modal-field">
         <label>Detalle</label>
         <input type="text" id="adelantoDetalle" value="${escapeHtml(item.detalle)}" autocomplete="off">
@@ -21252,7 +21336,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
         <label>Categoría</label>
         <select id="adelantoCategoria">${opcionesCategoriaMovimiento(item.categoria)}</select>
       </div>
-      ${htmlTarjetaFormMov('adelantoTarjeta', 'adelantoTarjetaRow', item.tarjetaId)}
+      ${item.contado ? '' : htmlTarjetaFormMov('adelantoTarjeta', 'adelantoTarjetaRow', item.tarjetaId)}
       ${bloquesHtml}
       <div class="modal-buttons">
         <button class="btn-secondary" onclick="closeModal()">Cancelar</button>
@@ -21274,12 +21358,12 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     // en la deuda inicial y en el heads-up. Resta Disponible y bloques una sola vez.
     const datosRegistro = {
       monto: item.monto,
-      tipo: 'DS',
+      tipo: item.contado ? 'S' : 'DS', // BUILD402 · A+S sale como S (ya salió de la cuenta, sin tarjeta)
       etiqueta: bloques.etiqueta,
       bloqueElegido: bloques.bloqueElegido,
       detalle,
       categoria,
-      tarjetaId: normalizarTarjetaId(item.tarjetaId),
+      tarjetaId: item.contado ? null : normalizarTarjetaId(item.tarjetaId),
       cubierto: false,
       cuotaPropia: false,
       monedaOriginal: 'PEN',
@@ -21372,7 +21456,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
         </div>`).join('')}
         <div class="bandeja-parecido-note">"Realizar" cambia la reserva por este cobro: solo impacta la diferencia. Usa el tipo, detalle, categoría y tarjeta de abajo.</div>
       </div>` : ''}
-      ${htmlTiposFormMov('bandejaTipo', sugerido, ['S', 'DS', 'DSC', 'A', 'DSP', 'F', 'FDS'], 'actualizarCamposBandeja(this.value)')}
+      ${htmlTiposFormMov('bandejaTipo', sugerido, ['S', 'DS', 'DSC', 'A', 'AS', 'DSP', 'F', 'FDS'], 'actualizarCamposBandeja(this.value)')}
       <div class="modal-field">
         <label>Detalle</label>
         <input type="text" id="bandejaDetalle" value="${escapeHtml(detalle)}" autocomplete="off">
@@ -21426,7 +21510,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       tipoCambio = rate;
       detalle = `${detalle} · USD ${Number(item.monto).toFixed(2)} @ ${rate.toFixed(3)}`;
     }
-    const tipo = eleccion === 'S' ? 'S' : (eleccion === 'F' ? 'F' : (eleccion === 'FDS' ? 'FDS' : 'DS'));
+    const tipo = eleccion === 'S' ? 'S' : (eleccion === 'F' ? 'F' : (eleccion === 'FDS' ? 'FDS' : (eleccion === 'AS' ? 'AS' : 'DS'))); // BUILD402
     if ((tipo === 'F' || tipo === 'FDS') && monto > state.montoIntocable + 0.005) { toast(`El fondo solo tiene S/ ${fmt(state.montoIntocable)}`, true); return; }
 
     const datosRegistro = {
@@ -22522,6 +22606,14 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           ? `F+DS · S/ ${fmt(monto)} cubiertos por el fondo`
           : `−S/ ${fmt(monto)} retirado del fondo`);
       }
+      if (renderizar) render();
+      return true;
+    }
+
+    // BUILD402 · A+S: solo queda registrado; se descuenta al asignarlo en el ciclo siguiente.
+    if (tipo === 'AS') {
+      state.log.push(mov);
+      if (notificar) toast(`A+S · S/ ${fmt(monto)} para el próximo ciclo · Disponible sin cambio`);
       if (renderizar) render();
       return true;
     }

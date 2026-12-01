@@ -8570,7 +8570,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '400';
+  const LEDGER_BUILD = '401';
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -18743,6 +18743,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
         cubierto: esMovimientoDSCubierto(m),
         adelanto: esMovimientoAdelanto(m), // BUILD330
         adelantoOrigenId: m.adelantoOrigenId || null, // BUILD362
+        origenCorreo: m.origenCorreo || null, // BUILD401 · sin esto, los correos confirmados volvían a Por confirmar al abrir el ciclo
         fecha: m.fecha || '',
         fechaISO: m.fechaISO || null,
         timestamp: Number(m.timestamp) || null,

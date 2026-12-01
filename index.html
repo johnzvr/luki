@@ -3999,6 +3999,8 @@
   .log-dot.DS { background: var(--coral); color: var(--danger); }
   .log-dot.F { background: var(--sky); color: #4A6F8A; }
   .log-dot.FDS { background: linear-gradient(135deg, var(--sky), var(--lavender)); color: #4F456B; font-size: 8px; }
+  .rollover-row[hidden] { display: none; } /* BUILD403 · las filas de adelantos en 0 no se muestran */
+  .calc-hint { display: block; margin-top: 6px; font-size: 12px; color: var(--ink-dim); } /* BUILD403 */
   .log-dot.AS { background: var(--mint); color: var(--gain); font-size: 9px; white-space: nowrap; } /* BUILD402 */
   .log-dot.RC { background: var(--lavender); color: var(--ink); }
   .log-info {
@@ -8576,7 +8578,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '402';
+  const LEDGER_BUILD = '403';
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -24832,6 +24834,107 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     toastTimeout = setTimeout(() => t.classList.remove('show'), 2500);
   }
   
+  // ============ BUILD403 · CUENTAS EN TODOS LOS CAMPOS DE MONTO ============
+  // Como Total disponible en Ajustes (BUILD396–398), en cualquier campo de monto: "5.42+1408",
+  // "100-20+5", o "+50" / "−20" para sumar o restar a lo que ya tenía. Se resuelve al salir del
+  // campo, con Enter o con "=". Mientras se escribe, cualquier lectura del campo devuelve el resultado
+  // (el código existente que hace parseFloat(el.value) no cambia). Debajo queda la cuenta.
+  const CALC_VALUE_DESC = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  function calcRaw(el) { return CALC_VALUE_DESC.get.call(el); }
+  function calcNormalizar(raw) {
+    return String(raw || '').replace(/\s/g, '').replace(/[−–]/g, '-').replace(/,/g, '.').replace(/=+$/, '');
+  }
+  function calcEvaluar(raw, base) {
+    const txt = calcNormalizar(raw);
+    const relativo = /^[+\-]/.test(txt);
+    if (!txt || (!relativo && !/\d[+\-]/.test(txt))) return null; // número simple: no es cuenta
+    const limpio = txt.replace(/[+\-]+$/, ''); // un operador al final mientras se escribe
+    const terminos = limpio.match(/[+\-]?(?:\d+\.?\d*|\.\d+)/g) || [];
+    if (!terminos.length || terminos.join('') !== limpio) return null;
+    const nums = terminos.map(Number);
+    if (relativo) nums.unshift(redondearDinero(Number(base) || 0));
+    if (nums.some(n => !Number.isFinite(n))) return null;
+    return { valor: redondearDinero(nums.reduce((a, n) => a + n, 0)), nums };
+  }
+  function calcTextoCuenta(r) {
+    return r.nums.map((n, i) => i === 0 ? (n < 0 ? '−' : '') + fmt(Math.abs(n)) : (n < 0 ? '− ' : '+ ') + fmt(Math.abs(n))).join(' ')
+      + ' = S/ ' + fmt(r.valor);
+  }
+  function calcHint(el) {
+    if (el.id === 'inputAmount') return null; // la barra de registro no tiene espacio: se resuelve al enviar
+    if (el._calcHint && el._calcHint.isConnected) return el._calcHint;
+    const hint = document.createElement('small');
+    hint.className = 'calc-hint';
+    hint.hidden = true;
+    const field = el.closest('.modal-field');
+    if (field) field.appendChild(hint); else el.insertAdjacentElement('afterend', hint);
+    el._calcHint = hint;
+    return hint;
+  }
+  function calcMostrar(el, texto) {
+    const hint = calcHint(el);
+    if (!hint) return;
+    hint.textContent = texto || '';
+    hint.hidden = !texto;
+  }
+  function calcBaseDe(el) {
+    const n = Number(calcNormalizar(calcRaw(el)));
+    return Number.isFinite(n) ? n : 0;
+  }
+  function calcResolver(el) {
+    const r = calcEvaluar(calcRaw(el), el._calcBase);
+    if (!r) return;
+    el._calcResolviendo = true;
+    CALC_VALUE_DESC.set.call(el, r.valor.toFixed(2));
+    calcMostrar(el, calcTextoCuenta(r)); // la cuenta queda a la vista
+    el._calcBase = r.valor;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el._calcResolviendo = false;
+  }
+  function prepararCampoCalc(el) {
+    if (!el || el.dataset.calc || el.id === 'setDisponible') return; // Ajustes ya tiene su propia cuenta
+    const esMontoNumero = el.type === 'number' && el.getAttribute('step') && !/^\d+$/.test(el.getAttribute('step'));
+    const esMontoTexto = el.type === 'text' && el.getAttribute('inputmode') === 'decimal';
+    if (!esMontoNumero && !esMontoTexto) return;
+    el.dataset.calc = '1';
+    el.type = 'text';
+    el.removeAttribute('inputmode'); // el teclado numérico no tiene + ni −
+    el.setAttribute('autocomplete', 'off');
+    el._calcBase = calcBaseDe(el);
+    Object.defineProperty(el, 'value', {
+      configurable: true,
+      get() {
+        const raw = calcRaw(this);
+        const r = calcEvaluar(raw, this._calcBase);
+        return r ? r.valor.toFixed(2) : raw;
+      },
+      set(v) {
+        CALC_VALUE_DESC.set.call(this, v);
+        if (!this._calcResolviendo) { this._calcBase = calcBaseDe(this); calcMostrar(this, ''); }
+      }
+    });
+    el.addEventListener('focus', () => { if (!calcEvaluar(calcRaw(el), el._calcBase)) el._calcBase = calcBaseDe(el); });
+    el.addEventListener('input', () => {
+      if (el._calcResolviendo) return;
+      const r = calcEvaluar(calcRaw(el), el._calcBase);
+      calcMostrar(el, r ? calcTextoCuenta(r) : '');
+    });
+    el.addEventListener('blur', () => calcResolver(el));
+    el.addEventListener('keydown', (e) => {
+      if (e.key === '=') { e.preventDefault(); calcResolver(el); }
+      else if (e.key === 'Enter') calcResolver(el);
+    });
+  }
+  function prepararCamposCalc(root) {
+    if (!root || !root.querySelectorAll) return;
+    if (root.matches?.('input')) prepararCampoCalc(root);
+    root.querySelectorAll('input').forEach(prepararCampoCalc);
+  }
+  prepararCamposCalc(document.body);
+  new MutationObserver(muts => muts.forEach(m => m.addedNodes.forEach(prepararCamposCalc)))
+    .observe(document.body, { childList: true, subtree: true });
+
   document.getElementById('inputAmount').addEventListener('keypress', (e) => {
     if (e.key === 'Enter') {
       if (!selectedType) document.getElementById('inputDetalle').focus();

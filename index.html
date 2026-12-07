@@ -8578,7 +8578,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '405'; // BUILD405 · Ayuda al día: A, A+S, gestos, cuentas, bandeja, adelantos y recurrentes
+  const LEDGER_BUILD = '406'; // BUILD406 · DS+P: la 2.ª mitad aparece en Adelantos por asignar al abrir el ciclo
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -13275,7 +13275,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       totalGasto: redondearDinero(
         totalS + movimientos
           .filter(mov => mov.tipo === 'DS' && !esMovimientoDSCubierto(mov) && !esMovimientoProyectado(mov))
-          .reduce((total, mov) => total + (Number(mov.monto) || 0), 0)
+          .reduce((total, mov) => total + (esMovimientoCuotasPropias(mov) ? impactoPresupuestoMovimiento(mov) : (Number(mov.monto) || 0)), 0) // BUILD406
       ),
       cantidad: movimientos.filter(mov => !esMovimientoProyectado(mov) && (afectaPresupuestoSalarial(mov) || esMovimientoTarjeta(mov))).length
     };
@@ -13740,7 +13740,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 
     const impactoPresupuesto = impactoPresupuestoMovimiento(mov);
     next.totalDisponible -= impactoPresupuesto;
-    next.gastoTotal += monto;
+    next.gastoTotal += esMovimientoCuotasPropias(mov) ? impactoPresupuesto : monto; // BUILD406 · DS+P: la mitad en cada ciclo
     if (tipo === 'S') next.gastoNoAdeudado += monto;
     if (tipo === 'DS' && !mov.adelantoOrigenId) next.deudaActual += monto; // BUILD362
 
@@ -15958,6 +15958,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
             <div class="snapshot-row"><span>Deuda reservada</span><strong>− ${money(Number.isFinite(Number(cuentas.deudaPendienteAplicada)) ? cuentas.deudaPendienteAplicada : deudaTotal)}</strong></div>
             ${Number(cuentas.adelantosSeparados) > .005 ? `<div class="snapshot-row"><span>Adelantos · se asignan como gasto</span><strong>${money(cuentas.adelantosSeparados)}</strong></div>` : ''}
             ${Number(cuentas.adelantosContado) > .005 ? `<div class="snapshot-row"><span>Adelantos de contado (A+S) · se asignan como gasto</span><strong>+ ${money(cuentas.adelantosContado)}</strong></div>` : ''}
+            ${Number(cuentas.cuotasPropiasPorAsignar) > .005 ? `<div class="snapshot-row"><span>2.ª mitad DS+P · se asigna como gasto</span><strong>+ ${money(cuentas.cuotasPropiasPorAsignar)}</strong></div>` : ''}
             <div class="snapshot-row emphasis"><span>Disponible inicial</span><strong>${money(cuentas.disponible)}</strong></div>
           </div>
         </div>
@@ -17796,12 +17797,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
         <label>Fondo a reservar</label>
         <input type="number" min="0" step="0.01" id="newFondo" value="${state.montoIntocable.toFixed(2)}" oninput="previewNuevoCiclo()">
       </div>
-      ${totalCuotasPropiasPendientes() > 0 ? `
-        <div class="own-installment-cycle-note">
-          <div class="own-installment-cycle-title">DS+P por cerrar · S/ ${fmt(totalCuotasPropiasPendientes())}</div>
-          <div class="own-installment-cycle-copy">${cuotasPropiasPendientes().map(plan => `${escapeHtml(plan.detalle || 'Compra')}: S/ ${fmt(plan.cuotaPropiaSiguientePen)}`).join(' · ')}. Referencia interna: al iniciar el ciclo se cerrarán sin volver a descontar del Disponible, porque tus saldos ingresados ya son post-pago.</div>
-        </div>
-      ` : ''}
+
       <div class="rollover-breakdown new-cycle-derived">
         <div class="rollover-row highlight">
           <span class="rollover-week">Disponible del ciclo</span>
@@ -17816,6 +17812,11 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
         <div class="rollover-row" id="newAdelantosContadoRow" hidden>
           <span class="rollover-week">Adelantos A+S · ya pagados, se suman aquí</span>
           <span class="rollover-amount" id="newAdelantosContadoPreview" style="white-space:nowrap;flex-shrink:0;">—</span>
+        </div>
+        <!-- BUILD406 · 2.ª mitad de DS+P: ya restada por el saldo o la deuda; se suma aquí y sale al asignarla -->
+        <div class="rollover-row" id="newCuotasPropiasRow" hidden>
+          <span class="rollover-week">2.ª mitad DS+P · se suma aquí</span>
+          <span class="rollover-amount" id="newCuotasPropiasPreview" style="white-space:nowrap;flex-shrink:0;">—</span>
         </div>
       </div>
 
@@ -18032,6 +18033,41 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     return { items, total: redondearDinero(items.reduce((t, it) => t + it.monto, 0)) };
   }
 
+  // BUILD406 · 2.ª mitad de cada DS+P del ciclo que se cierra (al reiniciar: las que cerró la apertura
+  // descartada). El saldo real (o la deuda pendiente) ya la restó: se suma al Disponible inicial y queda
+  // en "Adelantos por asignar"; al asignarla sale como DS de su tarjeta, sin deuda nueva. +1 y −1.
+  function cuotasPropiasParaNuevoCiclo(fechaInicioNuevo = fechaInicioFormularioNuevoCiclo()) {
+    const limite = fechaInicioNuevo instanceof Date && !Number.isNaN(fechaInicioNuevo.getTime()) ? inicioDelDia(fechaInicioNuevo) : null;
+    let planes;
+    if (restartCurrentCycleMode) {
+      const inicioDescartado = state.fechaInicioCiclo ? inicioDelDia(new Date(state.fechaInicioCiclo)).getTime() : NaN;
+      planes = (Array.isArray(state.planesCuotas) ? state.planesCuotas : []).filter(plan => esPlanCuotasPropias(plan)
+        && plan.aplicadaEnCiclo && inicioDelDia(new Date(plan.aplicadaEnCiclo)).getTime() === inicioDescartado);
+      cuotasPropiasPendientes().forEach(plan => { if (!planes.includes(plan)) planes.push(plan); });
+    } else {
+      planes = cuotasPropiasPendientes();
+    }
+    const items = [];
+    planes.forEach(plan => {
+      const monto = redondearDinero(Number(plan.cuotaPropiaSiguientePen) || 0);
+      if (!(monto > 0.005)) return;
+      const fecha = plan.fechaCompra ? new Date(plan.fechaCompra) : null;
+      if (limite && fecha && !Number.isNaN(fecha.getTime()) && fecha >= limite) return;
+      items.push({
+        id: 'adelanto-dsp-' + String(plan.id).replace(/[^a-zA-Z0-9_-]/g, ''),
+        origenRef: 'plan:' + plan.id,
+        planId: plan.id,
+        cuotaPropia: true,
+        monto,
+        detalle: plan.detalle || 'Compra en 2 cuotas',
+        categoria: normalizarCategoriaMovimiento(plan.categoria) || '',
+        tarjetaId: normalizarTarjetaId(plan.tarjetaId),
+        fechaOrigen: fecha && !Number.isNaN(fecha.getTime()) ? fecha.toISOString() : null
+      });
+    });
+    return { items, total: redondearDinero(items.reduce((t, it) => t + it.monto, 0)) };
+  }
+
   function fechaInicioFormularioNuevoCiclo() {
     const valor = document.getElementById('newFechaInicio')?.value;
     return valor ? new Date(valor + 'T00:00:00') : null;
@@ -18202,7 +18238,8 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     const deudaReservada = redondearDinero(deudaPendiente.total - adelantosSeparados);
     // BUILD402 · A+S: ya restados por el saldo real; se devuelven aquí y salen al asignarlos.
     const adelantosContado = adelantosContadoParaNuevoCiclo();
-    const disponible = redondearDinero(disponibleAntesDeuda - deudaReservada + adelantosContado.total);
+    const cuotasPropiasAsignar = cuotasPropiasParaNuevoCiclo(); // BUILD406
+    const disponible = redondearDinero(disponibleAntesDeuda - deudaReservada + adelantosContado.total + cuotasPropiasAsignar.total);
     const compromisosTotales = redondearDinero(deudaReservada);
 
     return {
@@ -18221,6 +18258,8 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       adelantosSeparados,
       adelantosContado: adelantosContado.total, // BUILD402
       adelantosContadoItems: adelantosContado.items,
+      cuotasPropiasPorAsignar: cuotasPropiasAsignar.total, // BUILD406
+      cuotasPropiasPorAsignarItems: cuotasPropiasAsignar.items,
       disponibleAntesDeuda,
       fondoExcedeTotal: fondo > totalGeneral + 0.005,
       compromisosExcedenDisponible: compromisosTotales > Math.max(0, disponibleAntesCuotasPropias) + 0.005,
@@ -18370,6 +18409,14 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       contadoRow.hidden = !(totalContado > 0.005);
       contadoPreview.textContent = `+ S/ ${fmt(totalContado)}`;
     }
+    // BUILD406
+    const dspRow = document.getElementById('newCuotasPropiasRow');
+    const dspPreview = document.getElementById('newCuotasPropiasPreview');
+    if (dspRow && dspPreview) {
+      const totalDsp = Number(datos.cuotasPropiasPorAsignar) || 0;
+      dspRow.hidden = !(totalDsp > 0.005);
+      dspPreview.textContent = `+ S/ ${fmt(totalDsp)}`;
+    }
 
     if (deudaUsdPreview) {
       deudaUsdPreview.textContent = deuda.requiereTc && !deuda.tc
@@ -18511,6 +18558,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       deudaPendienteAplicada: redondearDinero(cuentas.deudaReservada),
       adelantosSeparados: redondearDinero(cuentas.adelantosSeparados),
       adelantosContado: redondearDinero(cuentas.adelantosContado || 0), // BUILD402
+      cuotasPropiasPorAsignar: redondearDinero(cuentas.cuotasPropiasPorAsignar || 0), // BUILD406
       disponibleAntesDeuda: redondearDinero(Math.max(0, cuentas.disponibleAntesDeuda)),
       disponible: redondearDinero(Math.max(0, disponible)),
       metaAhorro: redondearDinero(Math.max(0, meta)),
@@ -18538,8 +18586,10 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       },
       adelantosPorAsignar: [
         ...(Array.isArray(deudaDetalle.adelantos?.items) ? deudaDetalle.adelantos.items : []), // BUILD336
-        ...(Array.isArray(cuentas.adelantosContadoItems) ? cuentas.adelantosContadoItems : []) // BUILD402 · A+S
+        ...(Array.isArray(cuentas.adelantosContadoItems) ? cuentas.adelantosContadoItems : []), // BUILD402 · A+S
+        ...(Array.isArray(cuentas.cuotasPropiasPorAsignarItems) ? cuentas.cuotasPropiasPorAsignarItems : []) // BUILD406 · DS+P 2/2
       ],
+      cuotasPropiasPorAsignarIds: (Array.isArray(cuentas.cuotasPropiasPorAsignarItems) ? cuentas.cuotasPropiasPorAsignarItems : []).map(it => it.planId), // BUILD406
       deuda: deudaOficial,
       fechaInicio,
       fechaProximoSueldo,
@@ -18893,6 +18943,11 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       plan.ultimaActivacion = nuevaFechaInicio.toISOString();
       plan.aplicadaEnCiclo = nuevaFechaInicio.toISOString();
       plan.mensajeEstado = '';
+    });
+    // BUILD406 · la 2.ª mitad ya no se cierra en silencio: queda en Adelantos por asignar.
+    const idsDspAsignar = new Set(Array.isArray(datos.cuotasPropiasPorAsignarIds) ? datos.cuotasPropiasPorAsignarIds : []);
+    (Array.isArray(state.planesCuotas) ? state.planesCuotas : []).forEach(plan => {
+      if (idsDspAsignar.has(plan?.id)) plan.aplicadaEnCiclo = nuevaFechaInicio.toISOString();
     });
 
     const nuevosRangos = modoManual
@@ -19571,8 +19626,11 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       // BUILD402 · A+S: ya salieron de la cuenta antes de abrir; se suman y salen en Gastado.
       const adelantosContado = redondearDinero(Number(cuentasInicio.adelantosContado) || 0);
       if (adelantosContado > 0.005) prefijo.push({ label: '+ Adelantos de contado (salen en Gastado)', value: adelantosContado });
+      // BUILD406 · 2.ª mitad de DS+P: se sumó al abrir y sale en Gastado al asignarla.
+      const cuotasDsp = redondearDinero(Number(cuentasInicio.cuotasPropiasPorAsignar) || 0);
+      if (cuotasDsp > 0.005) prefijo.push({ label: '+ 2.ª mitad DS+P (sale en Gastado)', value: cuotasDsp });
       const inicioOriginal = Number.isFinite(Number(cuentasInicio.disponible)) ? Number(cuentasInicio.disponible) : null;
-      const otros = inicioOriginal === null ? 0 : redondearDinero(inicioOriginal - (saldos - fondo - deuda + adelantosSep + adelantosContado));
+      const otros = inicioOriginal === null ? 0 : redondearDinero(inicioOriginal - (saldos - fondo - deuda + adelantosSep + adelantosContado + cuotasDsp));
       if (Math.abs(otros) >= 0.005) prefijo.push({ label: '± Otros ajustes de apertura', value: otros });
       if (Math.abs(netoAjDisp) >= 0.005) prefijo.push({ label: '± Correcciones de compras jaladas', value: netoAjDisp });
     }
@@ -21266,6 +21324,8 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     return lista
       .filter(it => it && it.id && !asignados.has(it.id))
       .map(it => {
+        // BUILD406 · 2.ª mitad de DS+P: monto fijo (ya se sumó al abrir el ciclo).
+        if (it.cuotaPropia) return { ...it };
         // El monto sigue a la compra original: si se editó o eliminó (§9.4), la lista lo refleja.
         const origen = movimientoOrigenAdelanto(it);
         if (!origen || !esMovimientoAdelanto(origen)) return null;
@@ -21303,7 +21363,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           <div class="log-dot PROY">A</div>
           <div class="log-info">
             <div class="log-detail">${escapeHtml(it.detalle)}</div>
-            <div class="log-meta"><span class="projected-status">Por asignar</span><span class="card-bank-badge">${it.contado ? 'CONTADO' : escapeHtml(nombreTarjeta(it.tarjetaId))}</span>${it.fechaOrigen ? `<span>${escapeHtml(formatFecha(new Date(it.fechaOrigen)))}</span>` : ''}</div>
+            <div class="log-meta"><span class="projected-status">Por asignar</span>${it.cuotaPropia ? '<span class="projected-status">DS+P 2/2</span>' : ''}<span class="card-bank-badge">${it.contado ? 'CONTADO' : escapeHtml(nombreTarjeta(it.tarjetaId))}</span>${it.fechaOrigen ? `<span>${escapeHtml(formatFecha(new Date(it.fechaOrigen)))}</span>` : ''}</div>
           </div>
         </div>
         <div class="log-right"><div class="log-amount">S/${fmt(it.monto)}</div></div>
@@ -21322,7 +21382,9 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     const bloquesHtml = htmlBloquesFormMov({ fecha: new Date(), simular: true, monto: () => Number(item.monto) || 0 });
     openModal(`
       <h2>Asignar <span class="accent">adelanto</span></h2>
-      ${item.contado
+      ${item.cuotaPropia
+        ? `<p class="modal-sub"><span class="card-bank-badge bank-${normalizarTarjetaId(item.tarjetaId)}">${escapeHtml(nombreTarjeta(item.tarjetaId))}</span> 2.ª mitad de tu compra en 2 cuotas propias (DS+P). Se sumó al abrir el ciclo; al asignarla sale de tu Gastable como gasto de este ciclo, una sola vez.</p>`
+        : item.contado
         ? `<p class="modal-sub"><span class="card-bank-badge">CONTADO</span> Ya salió de tu cuenta y se sumó al abrir el ciclo. Al asignarlo sale de tu Gastable como gasto de este ciclo, una sola vez.</p>`
         : `<p class="modal-sub"><span class="card-bank-badge bank-${normalizarTarjetaId(item.tarjetaId)}">${escapeHtml(nombreTarjeta(item.tarjetaId))}</span> Ya está en la deuda de la tarjeta. Al asignarlo sale de tu Gastable como gasto de este ciclo, una sola vez.</p>`}
       <div class="modal-field">
@@ -22659,7 +22721,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     }
 
     state.totalDisponible -= impactoPresupuesto;
-    state.gastoTotal += monto;
+    state.gastoTotal += esMovimientoCuotasPropias(mov) ? impactoPresupuesto : monto; // BUILD406 · DS+P: la mitad en cada ciclo
     if (tipo === 'S') state.gastoNoAdeudado += monto;
     if (tipo === 'DS' && !mov.adelantoOrigenId) state.deudaActual += monto; // BUILD362 · adelanto asignado: deuda ya contada
 
@@ -22920,7 +22982,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           <span class="help-item-chip DS">DS+P</span>
           <span class="help-item-title">2 cuotas propias</span>
         </div>
-        <div class="help-item-desc">Mantén DS presionado y elige DS+P. La compra y la deuda se registran completas; 50% consume este ciclo y 50% queda comprometido para el próximo sueldo.</div>
+        <div class="help-item-desc">Mantén DS presionado y elige DS+P. La deuda se registra completa; 50% sale de este ciclo. El otro 50% aparece al abrir el siguiente ciclo en «Adelantos por asignar» y eliges de qué bloques sale.</div>
       </div>
       <div class="help-item">
         <div class="help-item-head">
@@ -23005,7 +23067,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           <span class="help-item-chip MOD" style="white-space:nowrap;">Por asignar</span>
           <span class="help-item-title">Adelantos por asignar</span>
         </div>
-        <div class="help-item-desc">Al abrir un ciclo, los adelantos (A) y los ya pagados (A+S) del ciclo anterior quedan aquí. Tócalos → Asignar para que salgan hoy de los bloques que elijas; cuentan una sola vez. Mientras no los asignes, tu Gastable muestra ese monto de más.</div>
+        <div class="help-item-desc">Al abrir un ciclo, los adelantos (A), los ya pagados (A+S) y la 2.ª mitad de tus DS+P del ciclo anterior quedan aquí. Tócalos → Asignar para que salgan hoy de los bloques que elijas; cuentan una sola vez. Mientras no los asignes, tu Gastable muestra ese monto de más.</div>
       </div>
       <div class="help-item">
         <div class="help-item-head">

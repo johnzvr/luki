@@ -6207,6 +6207,8 @@ body.dark {
 .ledger-arc-ui .log-detail { font-size: 16px; font-weight: 500; }
 .ledger-arc-ui .log-meta { font-size: 12px; }
 .ledger-arc-ui .log-amount { font-size: 18px; }
+.log-amount-total { font-size: 11px; font-weight: 400; color: var(--ink-mute); font-variant-numeric: tabular-nums; } /* BUILD407 · total de la DS+P */
+.ledger-arc-ui .log-amount-total { font-size: 12px; }
 .ledger-arc-ui .log-dot.S { background: var(--spent-soft); color: var(--spent); }
 .ledger-arc-ui .log-dot.AS { background: var(--available-soft); color: var(--ink-dim); } /* BUILD402 · como DS+C/A: no toca el ciclo */
 .ledger-arc-ui .log-dot.DS { background: var(--debt-soft); color: var(--debt); }
@@ -8578,7 +8580,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '406'; // BUILD406 · DS+P: la 2.ª mitad aparece en Adelantos por asignar al abrir el ciclo
+  const LEDGER_BUILD = '407'; // BUILD407 · DS+P: la fila muestra la mitad del ciclo y el total debajo
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -10796,6 +10798,16 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     return [...indices].sort((a,b) => a-b);
   }
 
+  // BUILD407 · DS+P: el monto grande es lo que salió este ciclo (la mitad); debajo, el total de la compra.
+  function logAmountHtml(mov) {
+    const monto = Number(mov?.monto) || 0;
+    if (mov?.etiqueta !== 'recalcula' && !esMovimientoProyectado(mov) && esMovimientoCuotasPropias(mov)) {
+      const imp = impactoPresupuestoMovimiento(mov);
+      if (imp < monto - 0.005) return `<div class="log-amount">S/${fmt(imp)}</div><div class="log-amount-total">de S/${fmt(monto)}</div>`;
+    }
+    return `<div class="log-amount">${logAmountText(mov)}</div>`;
+  }
+
   function logAmountText(mov) {
     if (mov?.etiqueta === 'recalcula') return 'Presupuesto';
 
@@ -12821,8 +12833,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           </div>
         </div>
         <div class="log-right">
-          <div class="log-amount">${logAmountText(mov)}</div>
-          
+          ${logAmountHtml(mov)}
         </div>
         </div>
       `;
@@ -12885,7 +12896,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
                   <div class="log-meta">${badge}${badgeBancoMovimiento(mov) + badgePagoTarjeta(grupoPago)}<span>${escapeHtml(mov.fecha || '')}</span></div>
                 </div>
               </div>
-              <div class="log-right"><div class="log-amount">${logAmountText(mov)}</div></div>
+              <div class="log-right">${logAmountHtml(mov)}</div>
             </div>`;
           logEl.appendChild(row);
         } else {
@@ -12898,7 +12909,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
                 <div class="log-meta">${badge}${esMovimientoTarjeta(mov) ? badgeBancoMovimiento(mov) + badgePagoTarjeta(grupoPago) : badgeYapeMovimiento(mov)}<span>${escapeHtml(mov.fecha || '')}</span></div>
               </div>
             </div>
-            <div class="log-right"><div class="log-amount">${logAmountText(mov)}</div></div>
+            <div class="log-right">${logAmountHtml(mov)}</div>
           `;
           logEl.appendChild(div);
         }
@@ -13073,7 +13084,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
                 <div class="log-meta">${badge}${bankMeta}<span>${escapeHtml(mov.fecha || '')}</span></div>
               </div>
             </div>
-            <div class="log-right"><div class="log-amount">${logAmountText(mov)}</div></div>
+            <div class="log-right">${logAmountHtml(mov)}</div>
           </div>`;
       } else {
         div.className = itemClass;
@@ -13085,7 +13096,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
               <div class="log-meta">${badge}${bankMeta}<span>${escapeHtml(mov.fecha || '')}</span></div>
             </div>
           </div>
-          <div class="log-right"><div class="log-amount">${logAmountText(mov)}</div></div>
+          <div class="log-right">${logAmountHtml(mov)}</div>
         `;
       }
       logEl.appendChild(div);

@@ -8517,7 +8517,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           id="dsChip"
           data-type="DS"
           role="button"
-          aria-label="DS. Mantén presionado para elegir DS+C, DS+P o Proyectado."
+          aria-label="DS. Mantén presionado para elegir DS+C, A, A+S, DS+P o Proyectado."
           aria-haspopup="menu"
           aria-expanded="false"
           onclick="handleDSClick(event)"
@@ -8578,7 +8578,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '404';
+  const LEDGER_BUILD = '405'; // BUILD405 · Ayuda al día: A, A+S, gestos, cuentas, bandeja, adelantos y recurrentes
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -22903,6 +22903,20 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       </div>
       <div class="help-item">
         <div class="help-item-head">
+          <span class="help-item-chip DS">A</span>
+          <span class="help-item-title">Adelanto</span>
+        </div>
+        <div class="help-item-desc">Mantén DS presionado y elige A · Adelanto. Compra con tarjeta que pagarás con el próximo sueldo: suma deuda, pero no toca tu disponible, tus bloques ni el gasto de este ciclo. Al abrir el siguiente ciclo la asignas desde «Adelantos por asignar».</div>
+      </div>
+      <div class="help-item">
+        <div class="help-item-head">
+          <span class="help-item-chip MOD">A+S</span>
+          <span class="help-item-title">Ya pagado</span>
+        </div>
+        <div class="help-item-desc">Mantén DS presionado y elige A+S · Ya pagado. Gasto de débito o efectivo pagado con plata del siguiente ciclo (p. ej. la noche antes del sueldo). Queda registrado, sin tarjeta ni deuda, y no toca este ciclo; se asigna al abrir el siguiente.</div>
+      </div>
+      <div class="help-item">
+        <div class="help-item-head">
           <span class="help-item-chip DS">DS+P</span>
           <span class="help-item-title">2 cuotas propias</span>
         </div>
@@ -22913,7 +22927,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           <span class="help-item-chip DS">PROY</span>
           <span class="help-item-title">Proyectado</span>
         </div>
-        <div class="help-item-desc">Mantén DS presionado y elige Proyectado. Reserva presupuesto para un gasto que vendrá, sin crear deuda. Cuando ocurra: doble tap → Editar → Realizar DS o S; solo impacta la diferencia con lo reservado.</div>
+        <div class="help-item-desc">Mantén DS presionado y elige Proyectado. Reserva presupuesto para un gasto que vendrá, sin crear deuda. Cuando ocurra: doble tap → Editar → Realizar DS o S; solo impacta la diferencia con lo reservado, y el cobro sale de los mismos bloques donde estaba la reserva (a menos que elijas otros).</div>
       </div>
       <div class="help-item">
         <div class="help-item-head">
@@ -22934,7 +22948,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           <span class="help-item-chip MOD">sem</span>
           <span class="help-item-title">Reparto por bloques</span>
         </div>
-        <div class="help-item-desc">Modificador. Divide el gasto en partes iguales y resta una parte de cada bloque restante, sin recalcular sus presupuestos.</div>
+        <div class="help-item-desc">Modificador. Divide el gasto en partes iguales y resta una parte de cada bloque restante, sin recalcular sus presupuestos. Mantén presionado sem para elegir solo algunos bloques (también sirve mantener presionado el último «Guardar»); con todos marcados equivale a sem.</div>
       </div>
       <div class="help-item">
         <div class="help-item-head">
@@ -22942,6 +22956,20 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           <span class="help-item-title">Redistribuir</span>
         </div>
         <div class="help-item-desc">Respaldo manual. Reparte el disponible entre el bloque actual y los futuros según sus días restantes. Si ya está correcto, no hace cambios.</div>
+      </div>
+      <div class="help-item">
+        <div class="help-item-head">
+          <span class="help-item-chip MOD">→</span>
+          <span class="help-item-title">Registrar en otra fecha</span>
+        </div>
+        <div class="help-item-desc">Mantén presionada la flecha de enviar y elige un día anterior del ciclo. El gasto se calcula como si lo hubieras registrado ese día.</div>
+      </div>
+      <div class="help-item">
+        <div class="help-item-head">
+          <span class="help-item-chip MOD">+ −</span>
+          <span class="help-item-title">Cuentas en los montos</span>
+        </div>
+        <div class="help-item-desc">Cualquier campo de monto acepta sumas y restas: 5.42+1408 o 100-20+5. Si empiezas con + o −, se suma o resta a lo que el campo ya tenía (Fondo 1,750 → −250 → 1,500). Se resuelve al salir del campo, con Enter o con =; en la barra de registro, al enviar. Para escribir + y − usa el teclado normal (en el celular, toca «123»).</div>
       </div>
       <div class="help-item">
         <div class="help-item-head">
@@ -22955,7 +22983,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           <span class="help-item-chip MOD">2×</span>
           <span class="help-item-title">Editar o eliminar</span>
         </div>
-        <div class="help-item-desc">Doble tap en un movimiento → Editar o Eliminar. Puedes editar o eliminar cualquier gasto del ciclo; Luki recalcula los posteriores. La categoría puede cambiarse en cualquier gasto del ciclo porque no altera los cálculos.</div>
+        <div class="help-item-desc">Doble tap en un movimiento → Editar o Eliminar. Puedes editar o eliminar cualquier gasto del ciclo; Luki recalcula los posteriores. También puedes cambiar su tipo (S, DS, DS+C, A, A+S, DS+P, F, F+DS) y de qué bloques sale; el efecto se recalcula una sola vez. La categoría puede cambiarse en cualquier gasto del ciclo porque no altera los cálculos.</div>
       </div>
       <div class="help-item">
         <div class="help-item-head">
@@ -22963,6 +22991,35 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
           <span class="help-item-title">Rehacer movimiento</span>
         </div>
         <div class="help-item-desc">Recupera el último movimiento deshecho. Deja de estar disponible si registras otro movimiento o cambias los montos.</div>
+      </div>
+      <p class="modal-sub" style="margin:22px 0 10px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--ink-mute);">Lo que aparece en Movimientos</p>
+      <div class="help-item">
+        <div class="help-item-head">
+          <span class="help-item-chip MOD" style="white-space:nowrap;">Por confirmar</span>
+          <span class="help-item-title">Correos del banco</span>
+        </div>
+        <div class="help-item-desc">Los consumos de Interbank, BCP y Yape llegan aquí. Nada se registra solo: toca uno, revisa tipo, categoría, tarjeta y bloques → Registrar. Si ya lo habías registrado a mano, «Es este» lo vincula sin duplicar; si fue un proyectado, «Realizar»; si no corresponde, «Descartar este consumo».</div>
+      </div>
+      <div class="help-item">
+        <div class="help-item-head">
+          <span class="help-item-chip MOD" style="white-space:nowrap;">Por asignar</span>
+          <span class="help-item-title">Adelantos por asignar</span>
+        </div>
+        <div class="help-item-desc">Al abrir un ciclo, los adelantos (A) y los ya pagados (A+S) del ciclo anterior quedan aquí. Tócalos → Asignar para que salgan hoy de los bloques que elijas; cuentan una sola vez. Mientras no los asignes, tu Gastable muestra ese monto de más.</div>
+      </div>
+      <div class="help-item">
+        <div class="help-item-head">
+          <span class="help-item-chip MOD">↻</span>
+          <span class="help-item-title">Recurrentes</span>
+        </div>
+        <div class="help-item-desc">Sugiere reservar como proyectados los gastos que se repiten (suscripciones, servicios, gimnasio…). Marca los que quieras → Reservar; lo que desmarques queda oculto y puedes recuperarlo con «Volver a sugerir».</div>
+      </div>
+      <div class="help-item">
+        <div class="help-item-head">
+          <span class="help-item-chip MOD">↔</span>
+          <span class="help-item-title">Entre tus cuentas</span>
+        </div>
+        <div class="help-item-desc">Un Plin o Yape a tu propio nombre sale en gris. Es solo informativo: mover plata entre tus cuentas no es gasto y no descuenta nada.</div>
       </div>
       <div class="modal-buttons">
         <button class="btn-primary" onclick="closeModal()">Entendido</button>

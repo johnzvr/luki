@@ -8580,7 +8580,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '407'; // BUILD407 · DS+P: la fila muestra la mitad del ciclo y el total debajo
+  const LEDGER_BUILD = '408'; // BUILD408 · Sync: misma versión exacta = iguales (sin aviso de conflicto)
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -9381,6 +9381,16 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     // viene de una build anterior que no guardaba ese campo.
     if (local.revision === remote.revision && local.compatHash === remote.compatHash) {
       return { status: 'equal', local, remote, schemaOnlyDifference: true };
+    }
+
+    // BUILD408 · Misma versión exacta (misma edición del usuario: dataVersionId se crea
+    // solo en un cambio explícito) = mismos datos del usuario. Lo que difiera son
+    // ajustes automáticos locales (fecha, bloques, migraciones) guardados sin revisión:
+    // no es un conflicto y no se pregunta nada.
+    const localVid = localSourceForComparison?.dataVersionId;
+    const remoteVid = remoteSource?.dataVersionId;
+    if (localVid && remoteVid && localVid === remoteVid && local.revision === remote.revision) {
+      return { status: 'equal', local, remote, autoOnlyDifference: true };
     }
 
     const base = getLastSyncedVersionInfo();

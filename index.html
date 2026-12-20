@@ -8580,7 +8580,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '408'; // BUILD408 · Sync: misma versión exacta = iguales (sin aviso de conflicto)
+  const LEDGER_BUILD = '409'; // BUILD409 · Resumen de solo lectura para el widget del iPhone
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -21036,6 +21036,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       bandejaDatos = { items: Array.isArray(data.items) ? data.items : [], revisado: data.revisado || null, at: Date.now() };
       try { localStorage.setItem(BANDEJA_CACHE_STORAGE, JSON.stringify(bandejaDatos)); } catch (e) {}
       try { renderLog(); } catch (e) {}
+      programarResumenWidget(); // BUILD409
     } catch (e) {
       console.warn('[Luki] Bandeja:', e && e.message);
     } finally {
@@ -25685,8 +25686,77 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     }
   }
 
+  // ============ BUILD409 · RESUMEN PARA EL WIDGET DEL IPHONE ============
+  // Copia de solo lectura de lo que ya muestra Inicio. No cambia state, no marca modificación
+  // y viaja aparte de ledger-data.json: si falla, la sincronización sigue igual.
+  var WIDGET_ENVIADO_STORAGE = 'luki-widget-enviado';
+  var widgetTimer = null;
+  var widgetEnviando = false;
+  var widgetSinSoporte = false; // puente anterior a v4
+
+  function resumenParaWidget() {
+    const arco = budgetArcModel(state);
+    const rangos = calcularRangoSemanas();
+    const hoy = fechaParaInput(new Date());
+    const grupos = gruposPagoTarjetas();
+    const tarjetas = [];
+    ['interbank', 'bcp'].forEach(id => {
+      const vigente = grupoVigenteResumenBanco(id, grupos);
+      const porPagar = grupos.filter(g => normalizarTarjetaId(g.tarjetaId) === id && g.cerrado && g.key !== vigente?.key
+        && g.pago && fechaParaInput(g.pago) >= hoy && !pagoPendienteParaGrupo(g));
+      [...porPagar, vigente].filter(Boolean).forEach(g => tarjetas.push({
+        banco: nombreTarjeta(id),
+        total: redondearDinero(Number(g.total) || 0),
+        pago: g.pago ? fechaParaInput(g.pago) : null,
+        cerrado: !!g.cerrado
+      }));
+    });
+    return {
+      v: 1,
+      fecha: hoy,
+      revision: Number(state.dataRevision) || 0,
+      gastable: redondearDinero(arco.remaining),
+      base: redondearDinero(arco.budget),
+      bloques: state.semanas.map((sem, i) => ({
+        ini: rangos[i]?.inicio ? fechaParaInput(rangos[i].inicio) : null,
+        fin: rangos[i]?.fin ? fechaParaInput(rangos[i].fin) : null,
+        queda: redondearDinero(Number(sem.presupuesto) || 0)
+      })),
+      tarjetas,
+      porConfirmar: estadoBandeja().pendientes.length
+    };
+  }
+
+  function programarResumenWidget() {
+    if (widgetSinSoporte || !bridgeActive()) return;
+    clearTimeout(widgetTimer);
+    widgetTimer = setTimeout(enviarResumenWidget, 3000);
+  }
+
+  async function enviarResumenWidget() {
+    // Solo un dispositivo al día con Drive puede actualizar el widget.
+    if (widgetEnviando || widgetSinSoporte || !bridgeActive() || currentSyncStatus !== 'ok') return;
+    widgetEnviando = true;
+    try {
+      const resumen = resumenParaWidget();
+      const huella = JSON.stringify(resumen);
+      if (localStorage.getItem(WIDGET_ENVIADO_STORAGE) === huella) return;
+      const data = await bridgeCall({
+        action: 'resumen',
+        resumen: { ...resumen, generado: new Date().toISOString(), bandejaRevisada: bandejaDatos?.revisado || null }
+      });
+      if (data.ok) localStorage.setItem(WIDGET_ENVIADO_STORAGE, huella);
+      else if (data.error === 'accion-desconocida') widgetSinSoporte = true;
+    } catch (e) {
+      console.warn('[Luki] Widget:', e && e.message);
+    } finally {
+      widgetEnviando = false;
+    }
+  }
+
   function updateSyncUI(estado) {
     currentSyncStatus = estado || 'off';
+    if (currentSyncStatus === 'ok') programarResumenWidget(); // BUILD409
     const badge = document.getElementById('syncBadge');
     if (badge) {
       const configs = {

@@ -8580,7 +8580,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '410'; // BUILD410 · Widget: lo asignado a cada bloque y el monto por confirmar
+  const LEDGER_BUILD = '411'; // BUILD411 · Widget: el tramo del bloque se mide con lo gastado, no con lo asignado
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -25694,12 +25694,36 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
   var widgetEnviando = false;
   var widgetSinSoporte = false; // puente anterior a v4
 
+  // BUILD411 · Cuánto se gastó de cada bloque, con el mismo reparto con que se registró
+  // (§6.1: su bloque, "sem", bloques elegidos o reparto de un proyectado). Solo lectura.
+  // No depende de presupuestoAsignado, que se reinicia con redistrib. o al actualizar el gasto por día.
+  function gastadoPorBloqueWidget(rangos) {
+    const n = state.semanas.length;
+    const total = Array(n).fill(0);
+    (Array.isArray(state.log) ? state.log : []).forEach(mov => {
+      if (!mov || mov.etiqueta === 'recalcula' || esMovimientoProyectado(mov) || !afectaPresupuestoSalarial(mov)) return;
+      const impacto = impactoPresupuestoMovimiento(mov);
+      if (!(impacto > 0)) return;
+      const suyo = Math.max(0, Math.min(n - 1, calcularSemanaIdxParaFecha(Number(mov.timestamp) || mov.fechaISO, rangos)));
+      const elegidos = (Array.isArray(mov.bloqueElegido) ? mov.bloqueElegido : [mov.bloqueElegido]).filter(i => Number.isInteger(i) && i >= 0 && i < n);
+      const fijo = Array.isArray(mov.repartoBloques) ? mov.repartoBloques.filter(([i]) => i >= 0 && i < n) : [];
+      const partes = elegidos.length ? elegidos.map(i => [i, 1])
+        : mov.etiqueta === 'sem' ? total.map((_, i) => [i, i >= suyo ? 1 : 0])
+        : fijo.length ? fijo.map(([i, monto]) => [Number(i), Math.max(0, Number(monto) || 0)])
+        : [[suyo, 1]];
+      const peso = partes.reduce((suma, p) => suma + p[1], 0);
+      if (peso > 0) partes.forEach(([i, p]) => { total[i] += impacto * p / peso; });
+    });
+    return total.map(redondearDinero);
+  }
+
   function resumenParaWidget() {
     const arco = budgetArcModel(state);
     const rangos = calcularRangoSemanas();
     const hoy = fechaParaInput(new Date());
     const pendientes = estadoBandeja().pendientes;
     const tc = Number(getExchangeRate()) || null;
+    const gastado = gastadoPorBloqueWidget(rangos);
     const grupos = gruposPagoTarjetas();
     const tarjetas = [];
     ['interbank', 'bcp'].forEach(id => {
@@ -25723,7 +25747,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
         ini: rangos[i]?.inicio ? fechaParaInput(rangos[i].inicio) : null,
         fin: rangos[i]?.fin ? fechaParaInput(rangos[i].fin) : null,
         queda: redondearDinero(Number(sem.presupuesto) || 0),
-        asignado: redondearDinero(Number(sem.presupuestoAsignado) || 0) // BUILD410 · base del tramo: se vacía al gastar
+        gastado: gastado[i] // BUILD411 · base del tramo = queda + gastado
       })),
       tarjetas,
       porConfirmar: pendientes.length,

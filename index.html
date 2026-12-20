@@ -8580,7 +8580,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '409'; // BUILD409 · Resumen de solo lectura para el widget del iPhone
+  const LEDGER_BUILD = '410'; // BUILD410 · Widget: lo asignado a cada bloque y el monto por confirmar
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -25698,6 +25698,8 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
     const arco = budgetArcModel(state);
     const rangos = calcularRangoSemanas();
     const hoy = fechaParaInput(new Date());
+    const pendientes = estadoBandeja().pendientes;
+    const tc = Number(getExchangeRate()) || null;
     const grupos = gruposPagoTarjetas();
     const tarjetas = [];
     ['interbank', 'bcp'].forEach(id => {
@@ -25720,10 +25722,15 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       bloques: state.semanas.map((sem, i) => ({
         ini: rangos[i]?.inicio ? fechaParaInput(rangos[i].inicio) : null,
         fin: rangos[i]?.fin ? fechaParaInput(rangos[i].fin) : null,
-        queda: redondearDinero(Number(sem.presupuesto) || 0)
+        queda: redondearDinero(Number(sem.presupuesto) || 0),
+        asignado: redondearDinero(Number(sem.presupuestoAsignado) || 0) // BUILD410 · base del tramo: se vacía al gastar
       })),
       tarjetas,
-      porConfirmar: estadoBandeja().pendientes.length
+      porConfirmar: pendientes.length,
+      // BUILD410 · referencial en S/ (US$ con el TC del momento). null = hay US$ y no hay TC.
+      porConfirmarMonto: !tc && pendientes.some(it => it.moneda === 'USD') ? null
+        : redondearDinero(pendientes.reduce((suma, it) => suma + Number(it.monto) * (it.moneda === 'USD' ? tc : 1), 0)),
+      tc
     };
   }
 

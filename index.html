@@ -8167,6 +8167,19 @@ body.dark.ledger-arc-ui .view-tab.active::after { content: none; }
   .ledger-arc-ui .input-inner::before { background: #222529; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 </style>
+
+<style id="luki-413-arc-hierarchy">
+/* BUILD413 · Sin título "Tu ciclo"; las fechas van en el arco, debajo del monto.
+   Jerarquía: monto, etiqueta, fechas. */
+.arc-heading-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ledger-arc-ui .arc-heading-row { justify-content: flex-end; }
+.ledger-arc-ui .arc-stage { margin-top: 10px; }
+.ledger-arc-ui .arc-center { top: 35%; }
+.ledger-arc-ui .hero-label { margin: 0 0 6px; font-size: 14px; font-weight: 550; color: var(--ink); }
+.ledger-arc-ui .hero-card.meta-risk .hero-label { color: var(--danger); }
+.ledger-arc-ui .hero-amount, .ledger-arc-ui .hero-card.meta-active .hero-amount { font-size: clamp(32px, 10.4vw, 54px); }
+.ledger-arc-ui .arc-center .arc-period { margin-top: 8px; font-size: 12px; line-height: 1.3; color: var(--ink-dim); }
+</style>
 </head>
 <body class="ledger-arc-ui">
 
@@ -8241,7 +8254,7 @@ body.dark.ledger-arc-ui .view-tab.active::after { content: none; }
   <!-- BUILD174: presentation only; the existing state remains authoritative. -->
   <div class="hero-card" id="heroCard">
     <div class="arc-heading-row">
-      <div><h1 class="arc-heading">Tu ciclo</h1><div class="arc-period" id="arcPeriod">—</div></div>
+      <h1 class="arc-heading-sr">Tu ciclo</h1><!-- BUILD413 · solo para lectores de pantalla -->
       <div class="hero-actions">
         <button class="hero-pace-btn" onclick="openSpendingPace()" aria-label="Abrir Savings"><svg class="ui-icon"><use href="#icon-chart"></use></svg><span>Savings</span></button>
         <button class="hero-pace-btn hero-start-snapshot-btn" onclick="openCycleStartSnapshot()" aria-label="Ver datos con los que inició este ciclo"><svg class="ui-icon"><use href="#icon-wallet"></use></svg><span>Ver inicio</span></button>
@@ -8258,6 +8271,7 @@ body.dark.ledger-arc-ui .view-tab.active::after { content: none; }
       <div class="arc-center">
         <div class="hero-label" id="heroLabel">Total disponible</div>
         <div class="hero-amount"><span class="currency">S/</span><span id="totalDisponible">0.00</span></div>
+        <div class="arc-period" id="arcPeriod">—</div>
       </div>
     </div>
     <div class="arc-ledger">
@@ -8637,7 +8651,7 @@ body.dark.ledger-arc-ui .view-tab.active::after { content: none; }
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '412'; // BUILD412 · Diseño: vidrio en pestañas, botón de tema y barra de registro
+  const LEDGER_BUILD = '413'; // BUILD413 · Inicio: sin título, fechas del ciclo debajo del monto
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {

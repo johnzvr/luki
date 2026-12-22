@@ -8172,8 +8172,13 @@ body.dark.ledger-arc-ui .view-tab.active::after { content: none; }
 /* BUILD413 · Sin título "Tu ciclo"; las fechas van en el arco, debajo del monto.
    Jerarquía: monto, etiqueta, fechas. */
 .arc-heading-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ledger-arc-ui .arc-heading-row { justify-content: flex-end; }
-.ledger-arc-ui .arc-stage { margin-top: 10px; }
+.ledger-arc-ui .arc-heading-row { position: relative; z-index: 2; }
+/* BUILD414 · Botones en las esquinas del arco: consultas a la izquierda, ojo y ajustes a la derecha. */
+.ledger-arc-ui .hero-actions { width: 100%; display: flex; }
+.ledger-arc-ui .hero-actions .hero-pace-btn { width: 40px; padding: 0; }
+.ledger-arc-ui .hero-actions .hero-pace-btn span { display: none; }
+.ledger-arc-ui .hero-actions .hero-privacy { margin-left: auto; }
+.ledger-arc-ui .arc-stage { margin-top: -22px; }
 .ledger-arc-ui .arc-center { top: 35%; }
 .ledger-arc-ui .hero-label { margin: 0 0 6px; font-size: 14px; font-weight: 550; color: var(--ink); }
 .ledger-arc-ui .hero-card.meta-risk .hero-label { color: var(--danger); }
@@ -8651,7 +8656,7 @@ body.dark.ledger-arc-ui .view-tab.active::after { content: none; }
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '413'; // BUILD413 · Inicio: sin título, fechas del ciclo debajo del monto
+  const LEDGER_BUILD = '414'; // BUILD414 · Inicio: botones repartidos a cada lado del arco
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {

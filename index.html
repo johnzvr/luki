@@ -8110,6 +8110,63 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 .ref-rep-ahorro .ref-num { font-size: 20px; font-weight: 700; }
 .ref-empty { font-size: 14px; color: var(--ink-dim); padding: 30px 0; text-align: center; }
 </style>
+
+<style id="luki-412-glass-controls">
+/* BUILD412 · Vidrio en los controles: pestañas, botón de tema y barra de registro.
+   El vidrio va en ::before (no en el contenedor) para que los campos y menús no
+   queden dentro de un elemento con backdrop-filter. Solo presentación. */
+:root {
+  --glass: rgba(255,255,255,.64); --glass-tab: rgba(36,38,41,.10); --glass-smoke: rgba(28,31,35,.80);
+  --glass-rim: rgba(255,255,255,.95); --glass-rim-soft: rgba(255,255,255,.25);
+  --glass-shadow: 0 1px 2px rgba(20,25,35,.06), 0 10px 30px rgba(20,25,35,.13);
+}
+body.dark {
+  --glass: rgba(44,47,53,.62); --glass-tab: rgba(255,255,255,.17); --glass-smoke: rgba(46,50,57,.76);
+  --glass-rim: rgba(255,255,255,.50); --glass-rim-soft: rgba(255,255,255,.06);
+  --glass-shadow: 0 1px 2px rgba(0,0,0,.3), 0 12px 32px rgba(0,0,0,.42);
+}
+.ledger-arc-ui .view-tabs,
+.ledger-arc-ui .input-inner { isolation: isolate; background: transparent; box-shadow: var(--glass-shadow); }
+.ledger-arc-ui .theme-toggle { position: relative; border: 0; background: var(--glass); box-shadow: var(--glass-shadow); }
+.ledger-arc-ui .input-inner { position: relative; --glass-rim: rgba(255,255,255,.50); --glass-rim-soft: rgba(255,255,255,.07); }
+.ledger-arc-ui .view-tabs::before,
+.ledger-arc-ui .input-inner::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(14px) saturate(185%); backdrop-filter: blur(14px) saturate(185%);
+}
+.ledger-arc-ui .input-inner::before { background: var(--glass-smoke); }
+/* Borde de luz */
+.ledger-arc-ui .view-tabs::after,
+.ledger-arc-ui .input-inner::after,
+.ledger-arc-ui .theme-toggle::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.3px; pointer-events: none;
+  background: linear-gradient(135deg, var(--glass-rim), var(--glass-rim-soft) 32%, var(--glass-rim-soft) 62%, var(--glass-rim));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+/* Pestañas: pastilla flotante. Con overflow-x hidden en html y body a la vez, body era
+   su propio contenedor de scroll y position: sticky no se fijaba. */
+body.ledger-arc-ui { overflow-x: clip; }
+.ref-sin-float { top: 68px; z-index: 79; }
+.ledger-arc-ui .view-tabs { top: 8px; margin: 0 -8px 18px; padding: 4px; border: 0; border-radius: 26px; }
+.ledger-arc-ui .view-tab { padding: 0 7px; border-radius: 22px; color: var(--ink); }
+.ledger-arc-ui .view-tab.active,
+body.dark.ledger-arc-ui .view-tab.active { background: var(--glass-tab) !important; }
+.ledger-arc-ui .view-tab.active::after,
+body.dark.ledger-arc-ui .view-tab.active::after { content: none; }
+@media (max-width: 400px) { .ledger-arc-ui .view-tab { padding: 0 5px; } }
+@media (max-width: 370px) { .ledger-arc-ui .view-tab { padding: 0 4px; font-size: 11px; letter-spacing: -.02em; } }
+/* Barra de registro: el contenido pasa por detrás */
+.ledger-arc-ui:not(.keyboard-open) .input-bar { background: none; }
+.ledger-arc-ui .input-inner { --input-placeholder: rgba(255,255,255,.66); --input-glass: rgba(255,255,255,.13); }
+.ledger-arc-ui .input-inner .chip:not(.active) { color: rgba(255,255,255,.92); }
+@media (prefers-reduced-transparency: reduce) {
+  .ledger-arc-ui .view-tabs::before { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .ledger-arc-ui .input-inner::before { background: #222529; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+</style>
 </head>
 <body class="ledger-arc-ui">
 
@@ -8580,7 +8637,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '411'; // BUILD411 · Widget: el tramo del bloque se mide con lo gastado, no con lo asignado
+  const LEDGER_BUILD = '412'; // BUILD412 · Diseño: vidrio en pestañas, botón de tema y barra de registro
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -16698,7 +16755,7 @@ body.dark .cycle-start-snapshot .snapshot-card { background: rgba(255,255,255,.0
       window.addEventListener('resize', actualizarFlotanteSinAsignar, { passive: true });
     }
     const r = fila.getBoundingClientRect();
-    const mostrar = r.top < 8 && r.width > 0;
+    const mostrar = r.top < 68 && r.width > 0; // BUILD412 · debajo de las pestañas flotantes
     flot.classList.toggle('on', mostrar);
     if (mostrar) {
       flot.style.left = r.left + 'px';

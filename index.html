@@ -8656,7 +8656,7 @@ body.dark.ledger-arc-ui .view-tab.active::after { content: none; }
 <div class="toast" id="toast"></div>
 
 <script>
-  const LEDGER_BUILD = '416'; // BUILD416 · Categorías: Ropa pasa a llamarse Ropa / calzado
+  const LEDGER_BUILD = '417'; // BUILD417 · Jalar deuda pendiente funciona aunque un banco no tenga fechas de cierre y pago
   document.documentElement.dataset.ledgerBuild = LEDGER_BUILD;
 
   const DEFAULT_STATE = {
@@ -18228,15 +18228,17 @@ body.dark.ledger-arc-ui .view-tab.active::after { content: none; }
       const monedas = resumenMonedasGrupoTarjeta(grupo);
       const id = normalizarTarjetaId(grupo.tarjetaId);
       const checked = preseleccion.has(grupo.key) ? 'checked' : '';
+      // BUILD417 · ciclo en curso sin cierre/pago informados: antes la fecha vacía impedía abrir este modal.
+      const sinFechas = grupo.pendiente || !grupo.cierre || !grupo.pago;
       return `
         <label class="bank-pull-option">
           <input type="checkbox" data-bank-pull-key="${escapeHtml(grupo.key)}" ${checked} onchange="updatePullBankDebtNestedPreview()">
           <span class="bank-pull-option-main">
             <span class="bank-pull-option-top">
               <span class="bank-pull-option-title"><span class="card-bank-badge bank-${id}">${escapeHtml(nombreTarjeta(id))}</span></span>
-              <span class="bank-pull-option-due">Paga ${escapeHtml(fechaPagoSinAnio(grupo.pago))}</span>
+              <span class="bank-pull-option-due">${sinFechas ? 'Fechas por confirmar' : `Paga ${escapeHtml(fechaPagoSinAnio(grupo.pago))}`}</span>
             </span>
-            <span class="bank-pull-option-range">${etiquetaPagoCorta(grupo.inicio)}.–${etiquetaPagoCorta(grupo.cierre)}.</span>
+            <span class="bank-pull-option-range">${sinFechas ? `Compras desde el ${fechaPagoSinAnio(grupo.inicio)}` : `${etiquetaPagoCorta(grupo.inicio)}.–${etiquetaPagoCorta(grupo.cierre)}.`}</span>
             <span class="bank-pull-option-money">
               <span>S/ ${fmt(monedas.soles)}</span>
               ${monedas.dolares > 0.005 ? `<span>US$ ${fmt(monedas.dolares)}</span>` : ''}
